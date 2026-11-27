@@ -1,36 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ShiftLens
 
-## Getting Started
+Рабочее пространство мастера смены для расследования недовыпуска и остановок термопластавтомата.
 
-First, run the development server:
+## Локальный запуск
+
+Понадобится Node.js 22.12+ и npm. Из корня проекта выполните:
 
 ```bash
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Откройте [ShiftLens](http://localhost:3000). Для демонстрации можно запустить производственную сборку.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run build
+npm start
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+На компьютере с установленными зависимостями сборка и запуск используют локальные данные и системные шрифты. Ключи и переменные окружения для этапа 2 не требуются.
 
-## Learn More
+## Демонстрация
 
-To learn more about Next.js, take a look at the following resources:
+1. Откройте смену S01 на станке TPA-01. Сравните план, годный выпуск, недовыпуск и брак.
+2. Откройте «Как рассчитан OEE», чтобы увидеть исходные значения и теоретический максимум. OEE для S01 составляет 76 %.
+3. Выберите остановку 09:40–10:10 на хронологии или в журнале. Сверьте сообщение контроллера S01-A0 и заметку мастера S01-N0.
+4. Выберите TPA-02 и S10. Проверьте предупреждение о покрытии и отметку о недоступности OEE за всю смену.
+5. Вернитесь к журналу и проверьте, что потери показаны без категории. Модель ИИ, подтверждение причины и история решений запланированы на этап 3.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Данные и проверка
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+При загрузке страницы сервер читает семь CSV из `data/basic/S01/` и семь общих CSV из `data/advanced/`. Форматы и поля описаны в [памятке участника](data/README.txt). Импорт проверяет схемы и связи, а расчёт использует исходные интервалы и сводку качества. Хронология показывает местное время источника UTC+05:00. Для локальной проверки изменённого набора обновите страницу после замены соответствующих CSV в этих каталогах.
 
-## Deploy on Vercel
+```bash
+npm test
+npm run typecheck
+npm run lint
+npm run build
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Пилот
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+На онлайн-показе мастер проходит один полный разбор и одну смену с потерей сигнала. Сверьте план и выпуск со сменным заданием, время остановок с журналом состояний, а найденные доказательства с двумя исходными CSV. Зафиксируйте, сколько времени занимает поиск причины и каких данных мастеру не хватает для её подтверждения.
