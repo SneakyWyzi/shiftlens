@@ -9,7 +9,7 @@ const categories = [
   { value: "breakdown", label: "Поломка" },
   { value: "setup", label: "Переналадка" },
   { value: "raw_material_wait", label: "Ожидание сырья" },
-  { value: "other", label: "Другое" },
+  { value: "other", label: "Иное" },
 ] as const;
 
 export function StopPanel({ stop, shift, onClose }: { stop: StopEvidence; shift: Shift; onClose: () => void }) {
@@ -43,7 +43,7 @@ export function StopPanel({ stop, shift, onClose }: { stop: StopEvidence; shift:
           </div>
           <div>
             <p className="stop-duration">{durationLabel(stop.durationSeconds)}</p>
-            <code className="interval-meta">{stop.recordId}</code>
+            <p className="interval-meta">Зарегистрировано · <code>{stop.recordId}</code></p>
           </div>
         </section>
 
@@ -71,10 +71,10 @@ export function StopPanel({ stop, shift, onClose }: { stop: StopEvidence; shift:
 
         <section className="analysis-preview" aria-labelledby="analysis-preview-title">
           <h3 id="analysis-preview-title">ИИ-анализ</h3>
-          <p>Подключение на этапе 3</p>
+          <p>Не подключён · этап 3</p>
         </section>
         <fieldset className="category-fieldset" disabled aria-describedby="category-help">
-          <legend>Категория причины</legend>
+          <legend>Решение мастера</legend>
           <div className="category-grid">
             {categories.map(({ value, label }) => (
               <label key={value}><input type="radio" name="stop-category" value={value} />{label}</label>

@@ -11,7 +11,7 @@ interface StopLogProps {
 export function StopLog({ stops, selectedId, onSelect }: StopLogProps) {
   return (
     <section id="stop-log" tabIndex={-1} className="surface stop-log" aria-labelledby="stops-heading">
-      <div className="panel-heading panel-body">
+      <div className="section-heading">
         <h2 id="stops-heading" className="panel-title">Журнал остановок</h2>
         <span className="record-count">Записей: {countLabel(stops.length)}</span>
       </div>
@@ -41,7 +41,7 @@ export function StopLog({ stops, selectedId, onSelect }: StopLogProps) {
                       <time dateTime={stop.start.source}>{sourceClock(stop.start)}</time>
                     </button>
                   </td>
-                  <td className="tabular-nums"><time dateTime={stop.end.source}>{sourceClock(stop.end)}</time></td>
+                  <td><time className="technical" dateTime={stop.end.source}>{sourceClock(stop.end)}</time></td>
                   <td><span className="stop-duration">{durationLabel(stop.durationSeconds)}</span></td>
                   <td className="message-cell">
                     {stop.messages.length > 0 ? (
@@ -79,13 +79,10 @@ function EvidenceAvailability({ stop }: { stop: StopEvidence }) {
 
 export function DowntimeBreakdown({ seconds }: { seconds: number }) {
   return (
-    <section className="breakdown-card" aria-labelledby="breakdown-heading">
-      <div className="panel-heading">
-        <h2 id="breakdown-heading" className="panel-title">Потери времени</h2>
-        <strong className="loss-value">{durationLabel(seconds)}</strong>
-      </div>
-      <p className="loss-caption">Зарегистрированные остановки</p>
+    <section className="surface breakdown-card" aria-labelledby="breakdown-heading">
+      <div className="section-heading"><h2 id="breakdown-heading" className="panel-title">Потери времени</h2></div>
       <dl className="loss-legend">
+        <div><dt>Зарегистрировано</dt><dd className="stop-duration">{durationLabel(seconds)}</dd></div>
         <div><dt>Без категории</dt><dd>{durationLabel(seconds)}</dd></div>
         <div><dt>Подтверждено</dt><dd>Нет решений</dd></div>
       </dl>

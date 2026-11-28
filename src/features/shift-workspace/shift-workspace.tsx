@@ -5,7 +5,8 @@ import {
 } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { DowntimeBreakdown, StopLog } from "./downtime";
-import { OeeCard, ShiftOverview } from "./overview";
+import { OeeCard } from "./oee";
+import { ProductionSummary, ShiftOverview } from "./overview";
 import { countLabel } from "./presentation";
 import type { ShiftInvestigation } from "./presentation";
 import { StopPanel } from "./stop-panel";
@@ -103,13 +104,14 @@ function ShiftView({ investigation }: { investigation: ShiftInvestigation }) {
   return (
     <>
       <ShiftOverview {...investigation} />
+      <div className="monitor-grid">
+        <ProductionSummary metrics={investigation.metrics} />
+        <OeeCard metrics={investigation.metrics} />
+      </div>
       <Timeline investigation={investigation} selectedId={selectedStop?.recordId ?? null} onSelect={selectStop} />
       <div className="investigation-grid">
         <StopLog stops={investigation.stops} selectedId={selectedStop?.recordId ?? null} onSelect={selectStop} />
-        <aside id="analytics" className="surface analytics-panel" tabIndex={-1} aria-label="Аналитика смены">
-          <OeeCard metrics={investigation.metrics} />
-          <DowntimeBreakdown seconds={investigation.metrics.stopSeconds} />
-        </aside>
+        <DowntimeBreakdown seconds={investigation.metrics.stopSeconds} />
       </div>
       {selection?.open && selectedStop && (
         <StopPanel stop={selectedStop} shift={investigation.shift} onClose={() => setSelection({ id: selectedStop.recordId, open: false })} />

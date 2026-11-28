@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import type { TimelineSegment } from "@/domain/investigation";
-import { MACHINE_STATES } from "@/domain/types";
+import type { MachineState } from "@/domain/types";
 import { durationLabel, sourceInterval, sourceZone, STATE_LABELS } from "./presentation";
 import type { ShiftInvestigation } from "./presentation";
 
@@ -10,94 +10,112 @@ interface TimelineProps {
   onSelect: (id: string) => void;
 }
 
+type Track = "overview" | MachineState;
+interface IntervalTarget {
+  segment: TimelineSegment;
+  track: Track;
+}
+
 const tickClock = new Intl.DateTimeFormat("ru-RU", {
   hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC",
 });
+const tickPositions = Array.from({ length: 9 }, (_, index) => index / 8);
 
 export function Timeline({ investigation, selectedId, onSelect }: TimelineProps) {
   const { shift, metrics, timeline } = investigation;
-  const [hovered, setHovered] = useState<TimelineSegment | null>(null);
-  const [focused, setFocused] = useState<TimelineSegment | null>(null);
+  const [hovered, setHovered] = useState<IntervalTarget | null>(null);
+  const [focused, setFocused] = useState<IntervalTarget | null>(null);
   const tooltipId = useId();
   const tooltip = hovered ?? focused;
   const localStart = Date.parse(`${shift.start.source.slice(0, -6)}Z`);
-  const ticks = Array.from({ length: 9 }, (_, index) => tickClock.format(
-    localStart + metrics.shiftSeconds * 1000 * index / 8,
-  ));
-  const timeTotals = [
-    { state: "RUN", label: "Работа", seconds: metrics.runSeconds },
-    { state: "STOP", label: "Остановки", seconds: metrics.stopSeconds },
-    { state: "BREAK", label: "Перерыв", seconds: metrics.breakSeconds },
-    ...(metrics.noSignalSeconds > 0 ? [{ state: "NO_SIGNAL", label: "Нет сигнала", seconds: metrics.noSignalSeconds }] : []),
+  const shiftMs = shift.end.epochMs - shift.start.epochMs;
+  const lanes: { track: Track; label: string; seconds: number }[] = [
+    { track: "overview", label: "Обзор", seconds: metrics.shiftSeconds },
+    { track: "RUN", label: "Работа", seconds: metrics.runSeconds },
+    { track: "STOP", label: "Остановки", seconds: metrics.stopSeconds },
+    { track: "BREAK", label: "Плановый перерыв", seconds: metrics.breakSeconds },
   ];
+  if (metrics.noSignalSeconds > 0) {
+    lanes.push({ track: "NO_SIGNAL", label: "Нет сигнала", seconds: metrics.noSignalSeconds });
+  }
 
   return (
     <section className="surface timeline-card" aria-labelledby="timeline-heading">
-      <div className="panel-body">
-        <div className="panel-heading timeline-heading">
-          <h2 id="timeline-heading" className="panel-title">Хронология смены</h2>
-          <div className="timeline-key">
-            <ul className="timeline-legend" aria-label="Состояния станка">
-              {MACHINE_STATES.map((state) => (
-                <li key={state}><span className="state-swatch" data-state={state} />{STATE_LABELS[state]}</li>
-              ))}
-            </ul>
-            <span className="timeline-zone">{sourceZone(shift.start)}</span>
-          </div>
-        </div>
-        <div className="timeline-axis" aria-hidden="true">
-          {ticks.map((clock, index) => <span key={index}>{clock}</span>)}
-        </div>
-        <div className="timeline-plot">
-          {tooltip && (
-            <div
-              id={tooltipId}
-              className="timeline-tooltip"
-              role="tooltip"
-              style={{ left: `clamp(var(--tooltip-inset), ${((tooltip.start.epochMs - shift.start.epochMs) / 1000 + tooltip.durationSeconds / 2) / metrics.shiftSeconds * 100}%, 100% - var(--tooltip-inset))` }}
-            >
-              <strong>{STATE_LABELS[tooltip.state]}</strong>
-              <span>{sourceInterval(tooltip, true)} · {durationLabel(tooltip.durationSeconds)}</span>
-            </div>
-          )}
-          <div className="timeline-track" onMouseLeave={() => setHovered(null)} onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              setHovered(null);
-              setFocused(null);
-            }
-          }}>
-            {timeline.map((segment) => {
-              const stopId = segment.state === "STOP" ? segment.recordId : null;
-              const isSelected = stopId !== null && selectedId === stopId;
-              const stateText = segment.state === "STOP" ? "Стоп" : STATE_LABELS[segment.state];
-              const label = `${STATE_LABELS[segment.state]}, ${sourceInterval(segment, true)}, ${durationLabel(segment.durationSeconds)}`;
-              const props = {
-                className: "timeline-segment",
-                style: { width: `${segment.durationSeconds / metrics.shiftSeconds * 100}%` },
-                "data-state": segment.state,
-                "data-selected": isSelected || undefined,
-                "aria-current": isSelected || undefined,
-                "aria-label": stopId !== null ? `Разобрать: ${label}` : label,
-                "aria-describedby": tooltip === segment ? tooltipId : undefined,
-                onMouseEnter: () => setHovered(segment),
-                onFocus: () => setFocused(segment),
-                onBlur: () => setFocused(null),
-              };
-
-              return stopId !== null ? (
-                <button key={segment.start.source} {...props} type="button" aria-haspopup="dialog" onClick={() => onSelect(stopId)}><span>{stateText}</span></button>
-              ) : (
-                <div key={segment.start.source} {...props} tabIndex={0} role="img"><span>{stateText}</span></div>
-              );
-            })}
-          </div>
-        </div>
+      <div className="section-heading">
+        <h2 id="timeline-heading" className="panel-title">Хронология смены</h2>
+        <span className="technical text-muted">{sourceZone(shift.start)}</span>
       </div>
-      <dl className="timeline-totals">
-        {timeTotals.map(({ state, label, seconds }) => (
-          <div key={state}><dt><span className="state-swatch" data-state={state} />{label}</dt><dd>{durationLabel(seconds)}</dd></div>
-        ))}
-      </dl>
+      <div className="timeline-chart">
+        <div className="timeline-row timeline-ruler" aria-hidden="true">
+          <span>Состояние</span>
+          <div className="timeline-axis">
+            {tickPositions.map((position) => (
+              <span key={position}>{tickClock.format(localStart + shiftMs * position)}</span>
+            ))}
+          </div>
+          <span>Длительность</span>
+        </div>
+        {lanes.map(({ track, label, seconds }) => {
+          const isOverview = track === "overview";
+          return (
+            <div key={track} className="timeline-row" data-lane={track} role="group" aria-label={label}>
+              <span className="timeline-label">
+                {!isOverview && <span className="state-swatch" data-state={track} aria-hidden="true" />}
+                {label}
+              </span>
+              <div className="timeline-track" onMouseLeave={() => setHovered(null)} onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setHovered(null);
+                  setFocused(null);
+                }
+              }}>
+                <div className="timeline-gridlines" aria-hidden="true">
+                  {tickPositions.map((position) => <span key={position} />)}
+                </div>
+                {timeline.filter((segment) => isOverview || segment.state === track).map((segment) => {
+                  const stopId = segment.state === "STOP" ? segment.recordId : null;
+                  const selected = stopId !== null && stopId === selectedId;
+                  const active = tooltip?.segment === segment && tooltip.track === track;
+                  const start = (segment.start.epochMs - shift.start.epochMs) / shiftMs;
+                  const width = segment.durationSeconds * 1000 / shiftMs;
+                  const description = `${STATE_LABELS[segment.state]}, ${sourceInterval(segment, true)}, ${durationLabel(segment.durationSeconds)}`;
+                  const props = {
+                    className: "timeline-segment",
+                    style: { left: `${start * 100}%`, width: `${width * 100}%` },
+                    "data-state": segment.state,
+                    "data-selected": selected || undefined,
+                    "aria-current": selected || undefined,
+                    "aria-describedby": active ? tooltipId : undefined,
+                    onMouseEnter: () => setHovered({ segment, track }),
+                    onMouseLeave: () => setHovered(null),
+                    onFocus: () => setFocused({ segment, track }),
+                    onBlur: () => setFocused(null),
+                  };
+
+                  return (
+                    <div className="contents" key={segment.start.source}>
+                      {stopId !== null ? (
+                        <button {...props} type="button" aria-label={`Разобрать: ${description}`} aria-haspopup="dialog"
+                          onClick={() => onSelect(stopId)} />
+                      ) : (
+                        <div {...props} role="img" aria-label={description} tabIndex={isOverview ? 0 : undefined} />
+                      )}
+                      {active && (
+                        <div id={tooltipId} className="timeline-tooltip" role="tooltip"
+                          style={{ left: `clamp(var(--tooltip-inset), ${(start + width / 2) * 100}%, calc(100% - var(--tooltip-inset)))` }}>
+                          <strong>{STATE_LABELS[segment.state]}</strong>
+                          <span>{sourceInterval(segment, true)} · {durationLabel(segment.durationSeconds)}</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <span className="timeline-total">{durationLabel(seconds)}</span>
+            </div>
+          );
+        })}
+      </div>
     </section>
   );
 }

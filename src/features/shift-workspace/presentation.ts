@@ -13,6 +13,7 @@ export const STATE_LABELS: Record<MachineState, string> = {
 
 const numbers = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
 const percentages = new Intl.NumberFormat("ru-RU", { style: "percent", maximumFractionDigits: 1 });
+const precisePercentages = new Intl.NumberFormat("ru-RU", { style: "percent", maximumFractionDigits: 2 });
 const dates = new Intl.DateTimeFormat("ru-RU", {
   day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
 });
@@ -21,8 +22,8 @@ export function countLabel(value: number | null): string {
   return value === null ? "—" : numbers.format(value);
 }
 
-export function percentLabel(value: number | null): string {
-  return value === null ? "—" : percentages.format(value);
+export function percentLabel(value: number | null, precision: 1 | 2 = 1): string {
+  return value === null ? "—" : (precision === 2 ? precisePercentages : percentages).format(value);
 }
 
 export function durationLabel(value: number): string {
