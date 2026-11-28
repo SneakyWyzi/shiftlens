@@ -8,7 +8,7 @@ export function OeeCard({ metrics }: { metrics: ShiftMetrics }) {
     { label: "Доступность", value: metrics.availability, context: `${durationLabel(metrics.runSeconds)} из ${durationLabel(metrics.plannedSeconds)}` },
     { label: "Производительность", value: metrics.performance, context: "Идеальное время выпуска / время работы" },
     { label: "Качество", value: metrics.quality, context: metrics.qualityScope === "observed_cycles_only"
-      ? "По зарегистрированным циклам"
+      ? "По учтённым циклам"
       : `${countLabel(metrics.good)} из ${countLabel(metrics.produced)} шт.` },
   ];
 
@@ -28,7 +28,12 @@ export function OeeCard({ metrics }: { metrics: ShiftMetrics }) {
 
 function Gauge({ label, value, context, primary }: { label: string; value: number | null; context: string; primary: boolean }) {
   const scale = value !== null && value > 1 + Number.EPSILON ? Math.ceil(value * 10) / 10 : 1;
-  const valueLabel = percentLabel(value, 2);
+  const valueLabel = percentLabel(value);
+  const valueText = value === null ? valueLabel : valueLabel.slice(0, -1);
+  // Reserve space inside the stroke for extended values and the smaller percent sign.
+  const labelSize = value === null ? undefined : {
+    fontSize: `min(var(--gauge-value-size), ${74 / (valueText.trimEnd().length * 0.58 + 0.75)}cqi)`,
+  };
 
   return (
     <li className="gauge" data-primary={primary || undefined} data-unavailable={value === null || undefined}>
@@ -41,8 +46,8 @@ function Gauge({ label, value, context, primary }: { label: string; value: numbe
               strokeDasharray={`${Math.min(value / scale, 1)} 1`} transform="rotate(-90 36 36)" />
           )}
         </svg>
-        <p className="gauge-value" aria-hidden={value === null || undefined}>
-          {value === null ? valueLabel : <>{valueLabel.slice(0, -1)}<span>%</span></>}
+        <p className="gauge-value" style={labelSize} aria-hidden={value === null || undefined}>
+          {valueText}{value !== null && <span>%</span>}
         </p>
       </div>
       <p className="gauge-context">{value === null ? "Недоступно за смену" : context}</p>

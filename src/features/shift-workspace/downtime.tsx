@@ -19,7 +19,7 @@ export function StopLog({ stops, selectedId, onSelect }: StopLogProps) {
         <p className="empty-log">В журнале состояний за эту смену нет зарегистрированных остановок.</p>
       ) : (
         <div className="stop-table-wrap" tabIndex={0} role="region" aria-label="Таблица остановок">
-          <table className="stop-table" aria-labelledby="stops-heading">
+          <table className="stop-table" role="table" aria-labelledby="stops-heading">
             <thead>
               <tr>
                 <th scope="col">Начало</th>
@@ -30,20 +30,24 @@ export function StopLog({ stops, selectedId, onSelect }: StopLogProps) {
                 <th scope="col">Статус</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {stops.map((stop) => (
-                <tr key={stop.recordId} data-selected={selectedId === stop.recordId || undefined} onClick={(event) => {
+                <tr key={stop.recordId} role="row" data-selected={selectedId === stop.recordId || undefined} onClick={(event) => {
                   event.currentTarget.querySelector("button")?.focus();
                   onSelect(stop.recordId);
                 }}>
-                  <td>
+                  <td className="stop-time-cell" role="cell">
                     <button type="button" className="stop-open" aria-current={selectedId === stop.recordId || undefined} aria-haspopup="dialog" aria-label={`Разобрать остановку ${sourceInterval(stop)}`}>
-                      <time dateTime={stop.start.source}>{sourceClock(stop.start)}</time>
+                      <span>
+                        <time dateTime={stop.start.source}>{sourceClock(stop.start)}</time>
+                        <span className="stop-mobile-end">–<time dateTime={stop.end.source}>{sourceClock(stop.end)}</time></span>
+                      </span>
+                      <span className="stop-mobile-action">Разобрать <ChevronRight size={14} aria-hidden="true" /></span>
                     </button>
                   </td>
-                  <td><time className="technical" dateTime={stop.end.source}>{sourceClock(stop.end)}</time></td>
-                  <td><span className="stop-duration">{durationLabel(stop.durationSeconds)}</span></td>
-                  <td className="message-cell">
+                  <td className="stop-end-cell" role="cell"><time className="technical" dateTime={stop.end.source}>{sourceClock(stop.end)}</time></td>
+                  <td className="stop-duration-cell" role="cell"><span className="stop-duration">{durationLabel(stop.durationSeconds)}</span></td>
+                  <td className="message-cell" role="cell">
                     {stop.messages.length > 0 ? (
                       <>
                         <span>{stop.messages[0].message}</span>
@@ -51,8 +55,8 @@ export function StopLog({ stops, selectedId, onSelect }: StopLogProps) {
                       </>
                     ) : <span className="text-subtle">Нет сообщений</span>}
                   </td>
-                  <td><EvidenceAvailability stop={stop} /></td>
-                  <td><span className="row-status"><span>Не разобрана</span><ChevronRight size={15} aria-hidden="true" /></span></td>
+                  <td className="stop-evidence-cell" role="cell"><EvidenceAvailability stop={stop} /></td>
+                  <td className="stop-status-cell" role="cell"><span className="row-status"><span>Не разобрана</span><ChevronRight size={15} aria-hidden="true" /></span></td>
                 </tr>
               ))}
             </tbody>

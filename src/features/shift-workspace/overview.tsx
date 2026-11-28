@@ -64,7 +64,7 @@ export function ProductionSummary({ metrics }: { metrics: ShiftMetrics }) {
           {fulfillment !== null && <span style={{ width: `${Math.min(1, fulfillment) * 100}%` }} />}
         </div>
         <span className="plan-percent" data-unavailable={fulfillment === null || undefined}>
-          {fulfillment === null ? "Итог недоступен" : percentLabel(fulfillment, 2)}
+          {fulfillment === null ? "Итог недоступен" : percentLabel(fulfillment)}
         </span>
       </div>
       <dl className="production-losses">
@@ -78,12 +78,12 @@ export function ProductionSummary({ metrics }: { metrics: ShiftMetrics }) {
         <div>
           <dt>Простой</dt>
           <dd className="production-value" data-loss={metrics.stopSeconds > 0 || undefined}>{durationLabel(metrics.stopSeconds)}</dd>
-          {metrics.noSignalSeconds > 0 && <dd className="metric-note">Зарегистрировано</dd>}
+          {metrics.noSignalSeconds > 0 && <dd className="metric-note">По журналу</dd>}
         </div>
         <div>
           <dt>Брак</dt>
           <dd className="production-value">{countLabel(metrics.rejected)} <span>шт.</span></dd>
-          {observed && <dd className="metric-note">По зарегистрированным циклам</dd>}
+          {observed && <dd className="metric-note">По учтённым циклам</dd>}
         </div>
       </dl>
     </section>

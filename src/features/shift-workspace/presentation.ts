@@ -13,7 +13,9 @@ export const STATE_LABELS: Record<MachineState, string> = {
 
 const numbers = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
 const percentages = new Intl.NumberFormat("ru-RU", { style: "percent", maximumFractionDigits: 1 });
-const precisePercentages = new Intl.NumberFormat("ru-RU", { style: "percent", maximumFractionDigits: 2 });
+const precisePercentages = new Intl.NumberFormat("ru-RU", {
+  style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2,
+});
 const dates = new Intl.DateTimeFormat("ru-RU", {
   day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
 });

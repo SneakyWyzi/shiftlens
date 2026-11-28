@@ -162,22 +162,26 @@ button:disabled, input:disabled { cursor: default; }
 .production-losses .production-value { font-size: 1.375rem; }
 .metric-note { margin-top: 4px; color: var(--color-muted); font-size: .75rem; line-height: 1.4; }
 
-.gauge-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); flex: 1; }
+.gauge-grid { --gauge-size: 92px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); flex: 1; }
 .gauge { display: grid; align-content: start; justify-items: center; gap: 4px; padding: 8px 5px 6px; text-align: center; }
 .gauge + .gauge { border-left: 1px solid var(--line-soft); }
 .gauge h3 { font: 600 .9375rem/1.25 var(--font-condensed); }
-.gauge-dial { position: relative; display: grid; width: 74px; aspect-ratio: 1; place-items: center; }
+.gauge-dial {
+  position: relative; display: grid; width: var(--gauge-size); aspect-ratio: 1;
+  place-items: center; container-type: inline-size;
+}
 .gauge-dial svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke-width: 3px; }
 .gauge-track { stroke: #e1e6e9; }
 .gauge-fill { stroke: #6d7e89; }
 .gauge[data-primary] .gauge-fill { stroke: var(--color-accent); stroke-width: 4px; }
 .gauge[data-unavailable] .gauge-track { stroke: #b1b9c0; stroke-dasharray: 3 4; }
 .gauge-value {
-  position: relative; font: 600 1.25rem/1 var(--font-condensed);
+  --gauge-value-size: 1.25rem;
+  position: relative; font: 600 var(--gauge-value-size)/1 var(--font-condensed);
   letter-spacing: -.015em; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.gauge[data-primary] .gauge-value { font-size: 1.5rem; }
-.gauge-value span { font-size: .7em; }
+.gauge[data-primary] .gauge-value { --gauge-value-size: 1.5rem; }
+.gauge-value span { font-size: .65em; }
 .gauge[data-unavailable] .gauge-value { color: var(--color-muted); }
 .gauge-context, .gauge-scale { max-width: 18ch; color: var(--color-muted); font-size: .75rem; line-height: 1.4; }
 .oee-details { border-top: 1px solid var(--line-soft); }
@@ -260,6 +264,7 @@ button:disabled, input:disabled { cursor: default; }
 .stop-table tr[data-selected] td:first-child { box-shadow: inset 2px 0 var(--color-accent); }
 .stop-open { color: var(--color-ink); font: 400 .75rem/1.4 var(--font-mono); font-variant-numeric: tabular-nums; }
 .stop-open:hover { color: var(--color-accent); text-decoration: underline; }
+.stop-mobile-end, .stop-mobile-action { display: none; }
 .stop-duration { color: var(--color-loss); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .message-cell { width: 100%; min-width: 144px; overflow-wrap: anywhere; }
 .message-cell small { display: block; margin-top: 4px; color: var(--color-muted); font-size: .75rem; }
@@ -365,14 +370,15 @@ html:has(.stop-panel[open]) { overflow: hidden; }
   .production-counts { gap: 8px; }
   .production-counts dt, .production-losses dt { font-size: .8125rem; }
   .production-losses div { padding: 8px; }
-  .gauge-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metric-note { overflow-wrap: anywhere; hyphens: auto; }
+  .gauge-grid { --gauge-size: 80px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gauge {
-    grid-template-columns: 64px minmax(0, 1fr); align-items: center; justify-items: start;
+    grid-template-columns: var(--gauge-size) minmax(0, 1fr); align-items: center; justify-items: start;
     gap: 4px 6px; padding: 8px; text-align: left;
   }
   .gauge h3 { grid-column: 1 / -1; }
-  .gauge-dial { width: 64px; }
-  .gauge-value { font-size: 1.125rem; }
+  .gauge-value { --gauge-value-size: 1.125rem; }
+  .gauge-context, .gauge-scale { overflow-wrap: anywhere; hyphens: auto; }
   .gauge-scale { grid-column: 2; }
   .gauge:nth-child(odd) { border-left: 0; }
   .gauge:nth-child(n + 3) { border-top: 1px solid var(--line-soft); }
@@ -385,4 +391,30 @@ html:has(.stop-panel[open]) { overflow: hidden; }
   .timeline-total { align-self: start; grid-column: 1; grid-row: 2; padding: 0 4px 2px 12px; text-align: left; }
   [data-lane="overview"] .timeline-total { padding-left: 0; }
   [data-lane="STOP"] button.timeline-segment::before { content: ""; position: absolute; inset: -6px -4px; }
+  .stop-table-wrap { overflow: visible; }
+  .stop-table, .stop-table tbody { display: block; min-width: 0; }
+  .stop-table thead, .stop-table .stop-end-cell, .row-status svg { display: none; }
+  .stop-table tbody tr {
+    display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content;
+    grid-template-areas: "time time time" "message message message" "duration evidence status";
+    align-items: center; gap: 4px 10px; padding: 4px 12px 10px;
+  }
+  .stop-table tbody tr + tr { border-top: 1px solid var(--line-soft); }
+  .stop-table td, .stop-table td:first-child, .stop-table td:last-child { height: auto; padding: 0; border: 0; }
+  .stop-table tr[data-selected] { box-shadow: inset 2px 0 var(--color-accent); }
+  .stop-table tr[data-selected] td:first-child { box-shadow: none; }
+  .stop-time-cell { grid-area: time; min-width: 0; }
+  .stop-duration-cell { grid-area: duration; }
+  .stop-evidence-cell { grid-area: evidence; }
+  .stop-status-cell { grid-area: status; }
+  .stop-table .message-cell { grid-area: message; min-width: 0; }
+  .stop-open {
+    display: flex; align-items: center; justify-content: space-between;
+    width: 100%; min-height: 36px; gap: 8px; text-align: left;
+  }
+  .stop-mobile-end { display: inline; }
+  .stop-mobile-action {
+    display: inline-flex; align-items: center; gap: 4px; color: var(--color-accent);
+    font: 500 .8125rem/1.35 var(--font-sans); white-space: nowrap;
+  }
 }
