@@ -1,4 +1,4 @@
-import { ChevronRight, FileText, ListChecks, MessageSquareText, Timer } from "lucide-react";
+import { ChevronRight, FileText, MessageSquareText } from "lucide-react";
 import type { StopEvidence } from "@/domain/investigation";
 import { countLabel, durationLabel, sourceClock, sourceInterval } from "./presentation";
 
@@ -12,11 +12,8 @@ export function StopLog({ stops, selectedId, onSelect }: StopLogProps) {
   return (
     <section id="stop-log" tabIndex={-1} className="surface stop-log" aria-labelledby="stops-heading">
       <div className="panel-heading panel-body">
-        <div className="flex items-center gap-2">
-          <ListChecks size={18} className="text-accent" />
-          <h2 id="stops-heading" className="panel-title">Журнал остановок</h2>
-          <span className="count-badge" aria-label={`Записей: ${stops.length}`}>{countLabel(stops.length)}</span>
-        </div>
+        <h2 id="stops-heading" className="panel-title">Журнал остановок</h2>
+        <span className="record-count">Записей: {countLabel(stops.length)}</span>
       </div>
       {stops.length === 0 ? (
         <p className="empty-log">В журнале состояний за эту смену нет зарегистрированных остановок.</p>
@@ -82,17 +79,15 @@ function EvidenceAvailability({ stop }: { stop: StopEvidence }) {
 
 export function DowntimeBreakdown({ seconds }: { seconds: number }) {
   return (
-    <section className="surface breakdown-card" aria-labelledby="breakdown-heading">
+    <section className="breakdown-card" aria-labelledby="breakdown-heading">
       <div className="panel-heading">
         <h2 id="breakdown-heading" className="panel-title">Потери времени</h2>
-        <Timer size={19} className="text-accent" />
+        <strong className="loss-value">{durationLabel(seconds)}</strong>
       </div>
-      <p className="loss-value">{durationLabel(seconds)}</p>
-      <p className="text-sm text-muted">Зарегистрированные остановки</p>
-      <div className="loss-track" data-has-loss={seconds > 0} aria-hidden="true" />
+      <p className="loss-caption">Зарегистрированные остановки</p>
       <dl className="loss-legend">
-        <div><dt><span data-loss="unclassified" />Без категории</dt><dd>{durationLabel(seconds)}</dd></div>
-        <div><dt><span data-loss="confirmed" />Подтверждено</dt><dd>Нет решений</dd></div>
+        <div><dt>Без категории</dt><dd>{durationLabel(seconds)}</dd></div>
+        <div><dt>Подтверждено</dt><dd>Нет решений</dd></div>
       </dl>
     </section>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Activity, ChartNoAxesCombined, ChevronDown, Database, Factory, LayoutDashboard, ListChecks,
+  Activity, ChartNoAxesCombined, ChevronDown, ChevronRight, Database, LayoutDashboard, ListChecks,
 } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { DowntimeBreakdown, StopLog } from "./downtime";
@@ -40,24 +40,24 @@ export function ShiftWorkspace({ shifts }: { shifts: readonly ShiftInvestigation
       <a href="#main-content" className="skip-link">К содержанию</a>
       <aside className="sidebar">
         <a className="brand" href="#overview" aria-label="ShiftLens, обзор смены">
-          <span className="brand-icon"><Activity size={21} strokeWidth={2.3} /></span>
+          <Activity className="brand-icon" size={21} strokeWidth={1.8} />
           <span>ShiftLens</span>
         </a>
         <nav aria-label="Разделы рабочего пространства" className="sidebar-nav">
           {navigation.map(({ id, label, icon: Icon }) => (
-            <a key={id} href={`#${id}`} aria-current={section.id === id ? "location" : undefined}>
-              <Icon size={18} /><span>{label}</span>
+            <a key={id} href={`#${id}`} title={label} aria-current={section.id === id ? "location" : undefined}>
+              <Icon size={17} /><span>{label}</span>
             </a>
           ))}
         </nav>
         <div className="sidebar-source">
-          <span className="icon-tile" data-tone="neutral"><Database size={17} /></span>
-          <div><strong>Данные кейса</strong><span>{countLabel(shifts.length)} смен · CSV</span></div>
+          <Database size={16} />
+          <div><span>Данные кейса</span><span>{countLabel(shifts.length)} смен · CSV</span></div>
         </div>
       </aside>
       <div className="app-content">
         <header className="topbar">
-          <div className="breadcrumbs"><Factory size={18} /><span>Производство</span><span className="breadcrumb-divider" aria-hidden="true">/</span><strong>{section.label}</strong></div>
+          <div className="breadcrumbs"><span>Производство</span><ChevronRight size={13} aria-hidden="true" /><strong>{section.label}</strong></div>
           {current && (
             <div className="shift-selectors" role="group" aria-label="Выбор станка и смены">
               <label className="select-control">
@@ -103,13 +103,13 @@ function ShiftView({ investigation }: { investigation: ShiftInvestigation }) {
   return (
     <>
       <ShiftOverview {...investigation} />
-      <div className="analysis-grid">
-        <OeeCard metrics={investigation.metrics} />
-        <Timeline investigation={investigation} selectedId={selectedStop?.recordId ?? null} onSelect={selectStop} />
-      </div>
-      <div className="downtime-grid">
+      <Timeline investigation={investigation} selectedId={selectedStop?.recordId ?? null} onSelect={selectStop} />
+      <div className="investigation-grid">
         <StopLog stops={investigation.stops} selectedId={selectedStop?.recordId ?? null} onSelect={selectStop} />
-        <DowntimeBreakdown seconds={investigation.metrics.stopSeconds} />
+        <aside id="analytics" className="surface analytics-panel" tabIndex={-1} aria-label="Аналитика смены">
+          <OeeCard metrics={investigation.metrics} />
+          <DowntimeBreakdown seconds={investigation.metrics.stopSeconds} />
+        </aside>
       </div>
       {selection?.open && selectedStop && (
         <StopPanel stop={selectedStop} shift={investigation.shift} onClose={() => setSelection({ id: selectedStop.recordId, open: false })} />

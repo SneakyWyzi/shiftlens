@@ -1,5 +1,4 @@
-import { Clock3, FileText, MessageSquareText, Sparkles, X } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import type { StopEvidence } from "@/domain/investigation";
@@ -38,17 +37,17 @@ export function StopPanel({ stop, shift, onClose }: { stop: StopEvidence; shift:
       </header>
       <div className="stop-panel-body">
         <section className="interval-summary" aria-label="Интервал остановки">
-          <div className="flex items-start gap-3">
-            <span className="icon-tile" data-tone="loss"><Clock3 size={18} /></span>
-            <div>
-              <p className="interval-value">{sourceInterval(stop)}</p>
-              <p className="interval-meta">{sourceDate(stop.start)} · {sourceZone(stop.start)} · {stop.recordId}</p>
-            </div>
+          <div>
+            <p className="interval-value">{sourceInterval(stop)}</p>
+            <p className="interval-meta">{sourceDate(stop.start)} · {sourceZone(stop.start)}</p>
           </div>
-          <b className="stop-duration">{durationLabel(stop.durationSeconds)}</b>
+          <div>
+            <p className="stop-duration">{durationLabel(stop.durationSeconds)}</p>
+            <code className="interval-meta">{stop.recordId}</code>
+          </div>
         </section>
 
-        <EvidenceSection title="Сообщения контроллера" icon={MessageSquareText} tone="accent" filename="messages.csv"
+        <EvidenceSection title="Сообщения контроллера" filename="messages.csv"
           empty={stop.messages.length === 0 ? "В границах остановки сообщений контроллера нет." : undefined}>
           {stop.messages.map((message) => (
             <li key={message.record_id}>
@@ -57,7 +56,7 @@ export function StopPanel({ stop, shift, onClose }: { stop: StopEvidence; shift:
             </li>
           ))}
         </EvidenceSection>
-        <EvidenceSection title="Заметки мастера" icon={FileText} tone="neutral" filename="notes.csv"
+        <EvidenceSection title="Заметки мастера" filename="notes.csv"
           empty={stop.notes.length === 0 ? "Нет заметок с пересечением интервала остановки." : undefined}>
           {stop.notes.map((note) => (
             <li key={note.record_id}>
@@ -71,27 +70,25 @@ export function StopPanel({ stop, shift, onClose }: { stop: StopEvidence; shift:
         </EvidenceSection>
 
         <section className="analysis-preview" aria-labelledby="analysis-preview-title">
-          <span className="icon-tile" data-tone="neutral"><Sparkles size={17} /></span>
-          <div><h3 id="analysis-preview-title">ИИ-анализ</h3><p>Анализ двух источников подключим на этапе 3.</p></div>
+          <h3 id="analysis-preview-title">ИИ-анализ</h3>
+          <p>Подключение на этапе 3</p>
         </section>
         <fieldset className="category-fieldset" disabled aria-describedby="category-help">
           <legend>Категория причины</legend>
-          <p id="category-help">Подтверждение и сохранение решений появятся на этапе 3.</p>
           <div className="category-grid">
             {categories.map(({ value, label }) => (
               <label key={value}><input type="radio" name="stop-category" value={value} />{label}</label>
             ))}
           </div>
+          <p id="category-help">Подтверждение и сохранение решений — на этапе 3.</p>
         </fieldset>
       </div>
     </dialog>
   );
 }
 
-function EvidenceSection({ title, icon: Icon, tone, filename, empty, children }: {
+function EvidenceSection({ title, filename, empty, children }: {
   title: string;
-  icon: LucideIcon;
-  tone: string;
   filename: string;
   empty?: string;
   children: ReactNode;
@@ -99,7 +96,7 @@ function EvidenceSection({ title, icon: Icon, tone, filename, empty, children }:
   return (
     <section className="evidence-section" aria-label={title}>
       <header>
-        <div className="flex min-w-0 items-center gap-2"><span className="icon-tile" data-tone={tone}><Icon size={16} /></span><h3>{title}</h3></div>
+        <h3>{title}</h3>
         <code>{filename}</code>
       </header>
       {empty ? <p className="evidence-empty">{empty}</p> : <ul>{children}</ul>}

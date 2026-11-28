@@ -1,4 +1,3 @@
-import { Activity, Clock3, RadioTower } from "lucide-react";
 import { useId, useState } from "react";
 import type { TimelineSegment } from "@/domain/investigation";
 import { MACHINE_STATES } from "@/domain/types";
@@ -35,15 +34,20 @@ export function Timeline({ investigation, selectedId, onSelect }: TimelineProps)
   return (
     <section className="surface timeline-card" aria-labelledby="timeline-heading">
       <div className="panel-body">
-        <div className="panel-heading">
-          <div className="flex items-center gap-2"><Activity className="text-accent" size={18} /><h2 id="timeline-heading" className="panel-title">Хронология смены</h2></div>
-          <span className="inline-flex items-center gap-1.5 text-sm text-muted"><Clock3 size={14} />{sourceZone(shift.start)}</span>
+        <div className="panel-heading timeline-heading">
+          <h2 id="timeline-heading" className="panel-title">Хронология смены</h2>
+          <div className="timeline-key">
+            <ul className="timeline-legend" aria-label="Состояния станка">
+              {MACHINE_STATES.map((state) => (
+                <li key={state}><span className="state-swatch" data-state={state} />{STATE_LABELS[state]}</li>
+              ))}
+            </ul>
+            <span className="timeline-zone">{sourceZone(shift.start)}</span>
+          </div>
         </div>
-        <ul className="timeline-legend" aria-label="Состояния станка">
-          {MACHINE_STATES.map((state) => (
-            <li key={state}><span className="state-swatch" data-state={state} />{STATE_LABELS[state]}</li>
-          ))}
-        </ul>
+        <div className="timeline-axis" aria-hidden="true">
+          {ticks.map((clock, index) => <span key={index}>{clock}</span>)}
+        </div>
         <div className="timeline-plot">
           {tooltip && (
             <div
@@ -65,7 +69,7 @@ export function Timeline({ investigation, selectedId, onSelect }: TimelineProps)
             {timeline.map((segment) => {
               const stopId = segment.state === "STOP" ? segment.recordId : null;
               const isSelected = stopId !== null && selectedId === stopId;
-              const code = <span>{segment.state === "NO_SIGNAL" && <RadioTower size={14} />}{segment.state}</span>;
+              const stateText = segment.state === "STOP" ? "Стоп" : STATE_LABELS[segment.state];
               const label = `${STATE_LABELS[segment.state]}, ${sourceInterval(segment, true)}, ${durationLabel(segment.durationSeconds)}`;
               const props = {
                 className: "timeline-segment",
@@ -81,14 +85,11 @@ export function Timeline({ investigation, selectedId, onSelect }: TimelineProps)
               };
 
               return stopId !== null ? (
-                <button key={segment.start.source} {...props} type="button" aria-haspopup="dialog" onClick={() => onSelect(stopId)}>{code}</button>
+                <button key={segment.start.source} {...props} type="button" aria-haspopup="dialog" onClick={() => onSelect(stopId)}><span>{stateText}</span></button>
               ) : (
-                <div key={segment.start.source} {...props} tabIndex={0} role="img">{code}</div>
+                <div key={segment.start.source} {...props} tabIndex={0} role="img"><span>{stateText}</span></div>
               );
             })}
-          </div>
-          <div className="timeline-axis" aria-hidden="true">
-            {ticks.map((clock, index) => <span key={index}>{clock}</span>)}
           </div>
         </div>
       </div>

@@ -1,7 +1,4 @@
-import {
-  CalendarDays, ChevronDown, CircleCheck, CircleHelp, Clock3, Gauge, Package, PackageCheck,
-  PackageX, RadioTower, Target, TrendingDown, TriangleAlert,
-} from "lucide-react";
+import { ChevronDown, TriangleAlert } from "lucide-react";
 import {
   countLabel, durationLabel, percentLabel, sourceDate, sourceInterval, sourceZone,
 } from "./presentation";
@@ -20,24 +17,24 @@ export function ShiftOverview({ shift, metrics }: ShiftInvestigation) {
             <h1 id="shift-heading">Смена {shift.shift_id}</h1>
             <span className="machine-tag">{shift.machine_id}</span>
           </div>
-          <span className={`status-badge ${partial ? "status-warning" : "status-complete"}`}>
-            {partial ? <TriangleAlert size={15} /> : <CircleCheck size={15} />}
-            {partial ? "Неполные данные" : "Данные полные"}
-          </span>
+          <div className="signal-coverage" data-warning={metrics.plannedSignalCoverage < 1 || undefined}>
+            <span>Покрытие сигнала: <strong>{percentLabel(metrics.plannedSignalCoverage).replace(/\s+/g, "")}</strong></span>
+            <span className="coverage-basis">От планового времени</span>
+          </div>
         </div>
         <ul className="shift-meta">
-          <li><CalendarDays size={16} /><time dateTime={shift.start.source.slice(0, 10)}>{sourceDate(shift.start)}</time></li>
-          <li><Clock3 size={16} /><span className="tabular-nums">{sourceInterval(shift)}</span> <span className="text-subtle">{sourceZone(shift.start)}</span></li>
-          <li><Package size={16} /><span><span className="text-subtle">Изделие</span> <strong>{shift.product}</strong></span></li>
+          <li><time dateTime={shift.start.source.slice(0, 10)}>{sourceDate(shift.start)}</time></li>
+          <li><span className="tabular-nums">{sourceInterval(shift)}</span> <span className="text-subtle">{sourceZone(shift.start)}</span></li>
+          <li><span>Изделие</span> <strong>{shift.product}</strong></li>
         </ul>
       </section>
       {partial && (
         <div className="coverage-notice" role="status">
-          <RadioTower size={19} />
+          <TriangleAlert size={17} aria-hidden="true" />
           <div>
             <strong>Неполное покрытие данных</strong>
             <p>
-              {gap && <>Покрытие сигналом — {percentLabel(metrics.plannedSignalCoverage)} планового времени. Без сигнала {durationLabel(metrics.noSignalSeconds)}. </>}
+              {gap && <>Без сигнала {durationLabel(metrics.noSignalSeconds)}. </>}
               {observed && <>Выпуск, брак и доля годных приведены по зарегистрированным циклам. </>}
               OEE за смену недоступен.
             </p>
@@ -52,24 +49,24 @@ export function ShiftOverview({ shift, metrics }: ShiftInvestigation) {
 function ProductionKpis({ metrics }: { metrics: ShiftMetrics }) {
   const observed = metrics.qualityScope === "observed_cycles_only";
   const kpis = [
-    { title: "План годных изделий", value: metrics.targetGood, icon: Target, tone: "accent", detail: "Сменное задание" },
-    { title: "Фактический годный выпуск", value: metrics.good, icon: PackageCheck, tone: "success", detail: observed ? "По зарегистрированным циклам" : "По сводке качества" },
-    { title: "Недовыпуск", value: metrics.shortfall, icon: TrendingDown, tone: metrics.shortfall ? "loss" : "neutral", detail: metrics.shortfall === null ? "Нужен выпуск за всю смену" : "Относительно плана" },
-    { title: "Брак", value: metrics.rejected, icon: PackageX, tone: "warning", detail: observed ? "По зарегистрированным циклам" : "По сводке качества" },
+    { title: "План годных изделий", value: metrics.targetGood },
+    { title: "Фактический годный выпуск", value: metrics.good, detail: observed ? "По зарегистрированным циклам" : undefined },
+    { title: "Недовыпуск", value: metrics.shortfall, problem: (metrics.shortfall ?? 0) > 0, detail: metrics.shortfall === null ? "Нужен выпуск за всю смену" : undefined },
+    { title: "Брак", value: metrics.rejected, detail: observed ? "По зарегистрированным циклам" : undefined },
   ];
 
   return (
-    <section className="kpi-grid" aria-label="Показатели выпуска">
-      {kpis.map(({ title, value, icon: Icon, tone, detail }) => (
-        <div key={title} className="surface kpi-card">
-          <div className="kpi-label"><span className="icon-tile" data-tone={tone}><Icon size={17} /></span><h2>{title}</h2></div>
-          <p className={`kpi-value ${tone === "loss" ? "text-loss" : ""}`}>
+    <dl className="surface kpi-grid" aria-label="Показатели выпуска">
+      {kpis.map(({ title, value, problem, detail }) => (
+        <div key={title} className="kpi-cell">
+          <dt>{title}</dt>
+          <dd className={`kpi-value ${problem ? "text-loss" : ""}`}>
             {countLabel(value)} {value !== null && <span>шт.</span>}
-          </p>
-          <p className="kpi-detail">{detail}</p>
+          </dd>
+          {detail && <dd className="kpi-detail">{detail}</dd>}
         </div>
       ))}
-    </section>
+    </dl>
   );
 }
 
@@ -81,32 +78,31 @@ export function OeeCard({ metrics }: { metrics: ShiftMetrics }) {
   ];
 
   return (
-    <section id="analytics" tabIndex={-1} className="surface oee-card" aria-labelledby="analytics-heading">
+    <section className="oee-card" aria-labelledby="analytics-heading">
       <div className="panel-body">
-        <div className="flex items-center justify-between gap-2">
-          <h2 id="analytics-heading" className="panel-title">Эффективность (OEE)</h2>
-          <Gauge className="text-accent" size={20} />
-        </div>
         <div className="oee-hero">
-          <span className="oee-value" aria-label={metrics.oee === null ? "OEE за смену недоступен" : undefined}>{percentLabel(metrics.oee)}</span>
-          <span className="oee-context">
-            {metrics.oee === null ? "Недоступно за смену" : "Общая эффективность оборудования"}
-          </span>
+          <div>
+            <h2 id="analytics-heading" className="panel-title">Эффективность (OEE)</h2>
+            {metrics.oee === null && <p className="oee-context">Недоступно за смену</p>}
+          </div>
+          <strong className="oee-value">{percentLabel(metrics.oee)}</strong>
         </div>
-        <div className="oee-factors">
+        <dl className="oee-factors">
           {factors.map(({ label, value }) => (
-            <div key={label} className="min-w-0">
-              <p className="factor-label">{label}</p>
-              <p className="factor-value">{percentLabel(value)}</p>
-              <div className="factor-track" aria-hidden="true">
-                {value !== null && <div style={{ width: `${Math.min(value, 1) * 100}%` }} />}
-              </div>
+            <div key={label} className="factor">
+              <dt className="factor-label">{label}</dt>
+              <dd>
+                <span className="factor-track" aria-hidden="true">
+                  {value !== null && <span style={{ width: `${Math.min(value, 1) * 100}%` }} />}
+                </span>
+                <span className="factor-value">{percentLabel(value)}</span>
+              </dd>
             </div>
           ))}
-        </div>
+        </dl>
       </div>
       <details className="oee-details">
-        <summary><CircleHelp size={16} /><span>Как рассчитан OEE</span><ChevronDown size={16} /></summary>
+        <summary><span>Как рассчитан OEE</span><ChevronDown size={15} /></summary>
         <OeeExplanation metrics={metrics} />
       </details>
     </section>
