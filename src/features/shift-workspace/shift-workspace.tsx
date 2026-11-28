@@ -114,7 +114,7 @@ function ShiftView({ investigation }: { investigation: ShiftInvestigation }) {
         <DowntimeBreakdown seconds={investigation.metrics.stopSeconds} />
       </div>
       {selection?.open && selectedStop && (
-        <StopPanel stop={selectedStop} shift={investigation.shift} onClose={() => setSelection({ id: selectedStop.recordId, open: false })} />
+        <StopPanel key={selectedStop.recordId} stop={selectedStop} shift={investigation.shift} onClose={() => setSelection({ id: selectedStop.recordId, open: false })} />
       )}
     </>
   );

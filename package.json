@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "test:ai:live": "vitest run --config scripts/vitest.live.config.mts",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {

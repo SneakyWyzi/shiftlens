@@ -1,0 +1,156 @@
+import { useEffect, useRef, useState } from "react";
+import type { StopAnalysis } from "../downtime-ai/analysis-schema";
+import { CATEGORY_LABELS } from "../downtime-ai/contracts";
+import type { AnalysisErrorCode, AnalyzeStopResponse, DowntimeCategory, StopLocator } from "../downtime-ai/contracts";
+
+const ENDPOINT = "/api/stop-analysis";
+
+const ERROR_TEXT: Record<AnalysisErrorCode, string> = {
+  invalid_request: "Не удалось передать идентификатор остановки. Откройте её из журнала.",
+  not_found: "Остановка отсутствует в текущих записях. Откройте её заново из журнала.",
+  busy: "Другой анализ выполняется или только что завершился. Повторите через несколько секунд.",
+  model_unavailable: "Локальная модель недоступна. Можно разобрать источники вручную и повторить анализ позже.",
+  timeout: "Истекло время ожидания ответа модели.",
+  invalid_result: "Модель не вернула корректный результат. Рекомендация отсутствует.",
+  evidence_too_large: "Источники превышают допустимый объём для локального анализа. Доступен ручной разбор.",
+  internal_error: "Не удалось выполнить анализ. Повторите попытку.",
+};
+
+const STATUS_TEXT: Record<StopAnalysis["status"], string> = {
+  consistent: "Данные согласуются",
+  conflicting: "Противоречивые данные",
+  insufficient: "Недостаточно данных",
+  needs_clarification: "Требуется уточнение",
+};
+
+type AnalysisState =
+  | { phase: "idle" | "loading" }
+  | { phase: "success"; analysis: StopAnalysis }
+  | { phase: "error"; error: AnalysisErrorCode };
+
+export function StopAnalysisSection({ locator, onUseDraft }: {
+  locator: StopLocator;
+  onUseDraft: (category: DowntimeCategory) => void;
+}) {
+  const [availability, setAvailability] = useState<boolean | null>(null);
+  const [state, setState] = useState<AnalysisState>({ phase: "idle" });
+  const active = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const scope = new AbortController();
+    async function refreshAvailability() {
+      let available = false;
+      try {
+        const response = await fetch(ENDPOINT, {
+          cache: "no-store", signal: AbortSignal.any([scope.signal, AbortSignal.timeout(4000)]),
+        });
+        if (response.ok) available = (await response.json()).available === true;
+      } catch {
+        // A failed health request is shown as unavailable.
+      }
+      if (!scope.signal.aborted) setAvailability(available);
+    }
+    void refreshAvailability();
+    const timer = window.setInterval(refreshAvailability, 12_000);
+    return () => {
+      scope.abort();
+      active.current?.abort();
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  async function startAnalysis() {
+    if (active.current) return;
+    const request = new AbortController();
+    const deadline = AbortSignal.timeout(125_000);
+    active.current = request;
+    setState({ phase: "loading" });
+    try {
+      const response = await fetch(ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(locator),
+        signal: AbortSignal.any([request.signal, deadline]),
+      });
+      const result: AnalyzeStopResponse = await response.json();
+      if (request.signal.aborted) return;
+      if (response.ok && result.ok) {
+        setAvailability(true);
+        setState({ phase: "success", analysis: result.analysis });
+      } else {
+        const error = result.ok === false && Object.hasOwn(ERROR_TEXT, result.error) ? result.error : "internal_error";
+        if (error === "model_unavailable") setAvailability(false);
+        setState({ phase: "error", error });
+      }
+    } catch {
+      if (!request.signal.aborted) {
+        setState({ phase: "error", error: deadline.aborted ? "timeout" : "internal_error" });
+      }
+    } finally {
+      if (active.current === request) active.current = null;
+    }
+  }
+
+  return (
+    <section className="stop-analysis" aria-labelledby="analysis-heading">
+      <header className="stop-analysis-heading">
+        <h3 id="analysis-heading">ИИ-анализ</h3>
+        <p className="model-status" data-model-state={availability === null ? "checking" : availability ? "available" : "unavailable"} role="status">
+          {availability === null ? "Проверка локального ИИ…" : availability ? "Локальный ИИ доступен" : "Локальный ИИ недоступен"}
+        </p>
+      </header>
+      <div className="analysis-action">
+        <button type="button" className="analysis-button" disabled={state.phase === "loading"} onClick={startAnalysis}>
+          {state.phase === "error" ? "Повторить анализ" : "Проанализировать остановку"}
+        </button>
+        <div className="analysis-progress" role="status">
+          {state.phase === "idle" && "Анализ не запущен"}
+          {state.phase === "loading" && "Анализ источников…"}
+        </div>
+      </div>
+      {state.phase === "error" && <p className="analysis-error" role="alert">{ERROR_TEXT[state.error]}</p>}
+      {state.phase === "success" && <AnalysisResult analysis={state.analysis} onUseDraft={onUseDraft} />}
+    </section>
+  );
+}
+
+function AnalysisResult({ analysis, onUseDraft }: { analysis: StopAnalysis; onUseDraft: (category: DowntimeCategory) => void }) {
+  const category = analysis.category;
+  return (
+    <section className="analysis-result" aria-labelledby="recommendation-heading" data-analysis-status={analysis.status}>
+      <div className="recommendation-heading">
+        <h4 id="recommendation-heading">Рекомендация ИИ</h4>
+        <span role="status" className="analysis-result-status">{STATUS_TEXT[analysis.status]}</span>
+      </div>
+      <p className="analysis-category">{category === null ? "Категория не определена" : CATEGORY_LABELS[category]}</p>
+      <p>{analysis.explanation}</p>
+      {analysis.evidenceReferences.length > 0 && (
+        <div className="analysis-details">
+          <h5>Ссылки на источники</h5>
+          <ul>
+            {analysis.evidenceReferences.map((item) => (
+              <li key={JSON.stringify([item.source, item.recordId])}>
+                <code>{item.recordId}</code> · {item.explanation}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {analysis.discrepancies.length > 0 && (
+        <div className="analysis-details">
+          <h5>Расхождения и замечания</h5>
+          <ul>{analysis.discrepancies.map((text, index) => <li key={index}>{text}</li>)}</ul>
+          <p className="analysis-caveat">Утверждения из свободного текста требуют проверки.</p>
+        </div>
+      )}
+      {analysis.clarificationQuestion && (
+        <div className="analysis-question"><h5>Вопрос для уточнения</h5><p>{analysis.clarificationQuestion}</p></div>
+      )}
+      {category !== null && (
+        <button type="button" className="analysis-button analysis-draft-button" onClick={() => onUseDraft(category)}>
+          Выбрать в черновик
+        </button>
+      )}
+    </section>
+  );
+}

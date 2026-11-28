@@ -1,20 +1,17 @@
 import { X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { StopEvidence } from "@/domain/investigation";
 import type { Shift } from "@/domain/types";
+import { CATEGORY_LABELS } from "../downtime-ai/contracts";
+import type { DowntimeCategory } from "../downtime-ai/contracts";
 import { durationLabel, sourceClock, sourceDate, sourceInterval, sourceZone } from "./presentation";
-
-const categories = [
-  { value: "breakdown", label: "Поломка" },
-  { value: "setup", label: "Переналадка" },
-  { value: "raw_material_wait", label: "Ожидание сырья" },
-  { value: "other", label: "Иное" },
-] as const;
+import { StopAnalysisSection } from "./stop-analysis";
 
 export function StopPanel({ stop, shift, onClose }: { stop: StopEvidence; shift: Shift; onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const [draft, setDraft] = useState<DowntimeCategory | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -69,18 +66,18 @@ export function StopPanel({ stop, shift, onClose }: { stop: StopEvidence; shift:
           ))}
         </EvidenceSection>
 
-        <section className="analysis-preview" aria-labelledby="analysis-preview-title">
-          <h3 id="analysis-preview-title">ИИ-анализ</h3>
-          <p>Не подключён · этап 3</p>
-        </section>
-        <fieldset className="category-fieldset" disabled aria-describedby="category-help">
+        <StopAnalysisSection locator={{ machineId: shift.machine_id, shiftId: shift.shift_id, stopId: stop.recordId }} onUseDraft={setDraft} />
+        <fieldset className="category-fieldset" aria-describedby="category-help">
           <legend>Решение мастера</legend>
           <div className="category-grid">
-            {categories.map(({ value, label }) => (
-              <label key={value}><input type="radio" name="stop-category" value={value} />{label}</label>
+            {(Object.keys(CATEGORY_LABELS) as DowntimeCategory[]).map((category) => (
+              <label key={category}>
+                <input type="radio" name="stop-category" value={category} checked={draft === category} onChange={() => setDraft(category)} />
+                {CATEGORY_LABELS[category]}
+              </label>
             ))}
           </div>
-          <p id="category-help">Подтверждение и сохранение решений — на этапе 3.</p>
+          <p id="category-help">Черновик действует до закрытия панели. Подтверждение и сохранение недоступны.</p>
         </fieldset>
       </div>
     </dialog>
