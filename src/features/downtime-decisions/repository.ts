@@ -1,0 +1,172 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { stopAnalysisSchema } from "../downtime-ai/analysis-schema";
+import type { StopAnalysis } from "../downtime-ai/analysis-schema";
+import type { DowntimeCategory } from "../downtime-ai/contracts";
+import type { CanonicalStop } from "./canonical";
+import { classifyStatus, explanationRequired, meaningfulExplanation } from "./contracts";
+import type { AuditEvent, Decision, DecisionErrorCode, DecisionFields, DecisionInput, StoredAnalysis } from "./contracts";
+import { inTransaction, migrate } from "./migrations";
+import { decisionSchema } from "./schema";
+
+type SqlRow = Record<string, unknown>;
+const identity = "machine_id = ? AND shift_id = ? AND stop_id = ?";
+const version = `${identity} AND fingerprint = ?`;
+const DEMO_ACTOR = { id: "demo-shift-supervisor", label: "Мастер смены (демо)" };
+
+export class DecisionError extends Error {
+  constructor(readonly code: DecisionErrorCode) {
+    super(code);
+  }
+}
+
+function identifiers({ locator }: CanonicalStop) {
+  return [locator.machineId, locator.shiftId, locator.stopId] as const;
+}
+
+function analysisFromRow(row: SqlRow): StoredAnalysis {
+  return {
+    id: String(row.id),
+    model: String(row.model),
+    createdAt: String(row.created_at),
+    analysis: stopAnalysisSchema.parse(JSON.parse(String(row.response))),
+  };
+}
+
+function readDecisionFields(row: SqlRow): Omit<Decision, "updatedAt"> {
+  return {
+    category: row.category as DowntimeCategory,
+    analysisId: row.analysis_id as string | null,
+    explanation: String(row.explanation),
+    clarificationQuestion: row.clarification_question as string | null,
+    clarificationAnswer: String(row.clarification_answer),
+    fingerprint: String(row.fingerprint),
+    revision: Number(row.revision),
+    createdAt: String(row.created_at),
+  };
+}
+
+function sameDecision(current: Decision, fields: DecisionFields) {
+  return current.category === fields.category && current.analysisId === fields.analysisId
+    && current.explanation === fields.explanation && current.clarificationAnswer === fields.clarificationAnswer;
+}
+
+export function openInvestigationRepository(path: string) {
+  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  const database = new DatabaseSync(path);
+  try {
+    database.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
+    migrate(database);
+  } catch (error) {
+    database.close();
+    throw error;
+  }
+
+  const statements = {
+    latest: database.prepare(`SELECT * FROM ai_analyses WHERE ${version} ORDER BY rowid DESC LIMIT 1`),
+    analyses: database.prepare(`SELECT * FROM ai_analyses WHERE ${identity} ORDER BY rowid DESC`),
+    decision: database.prepare(`SELECT * FROM decisions WHERE ${version}`),
+    hasStale: database.prepare(`SELECT 1 FROM decisions WHERE ${identity} AND fingerprint <> ? LIMIT 1`),
+    events: database.prepare(`SELECT * FROM decision_events WHERE ${identity} ORDER BY rowid DESC`),
+    addAnalysis: database.prepare(`
+      INSERT INTO ai_analyses (id, machine_id, shift_id, stop_id, fingerprint, model, response, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `),
+    saveDecision: database.prepare(`
+      INSERT INTO decisions (machine_id, shift_id, stop_id, fingerprint, category, analysis_id, explanation,
+        clarification_question, clarification_answer, revision, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (machine_id, shift_id, stop_id, fingerprint) DO UPDATE SET
+        category = excluded.category, analysis_id = excluded.analysis_id, explanation = excluded.explanation,
+        clarification_question = excluded.clarification_question, clarification_answer = excluded.clarification_answer,
+        revision = excluded.revision, updated_at = excluded.updated_at
+    `),
+    addEvent: database.prepare(`
+      INSERT INTO decision_events (id, machine_id, shift_id, stop_id, fingerprint, event_type, previous_category,
+        category, analysis_id, explanation, clarification_question, clarification_answer, actor_id, actor_label, revision, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `),
+  };
+
+  function getDecision(stop: CanonicalStop): Decision | null {
+    const row = statements.decision.get(...identifiers(stop), stop.fingerprint);
+    return row ? { ...readDecisionFields(row), updatedAt: String(row.updated_at) } : null;
+  }
+
+  function getLatest(stop: CanonicalStop) {
+    const row = statements.latest.get(...identifiers(stop), stop.fingerprint);
+    return row ? analysisFromRow(row) : null;
+  }
+
+  function state(stop: CanonicalStop) {
+    const decision = getDecision(stop);
+    const latestAnalysis = getLatest(stop);
+    const stale = !decision && Boolean(statements.hasStale.get(...identifiers(stop), stop.fingerprint));
+    return { decision, latestAnalysis, summary: classifyStatus(stop.fingerprint, decision, latestAnalysis?.analysis ?? null, stale) };
+  }
+
+  function snapshot(stop: CanonicalStop) {
+    const history: AuditEvent[] = statements.events.all(...identifiers(stop)).map((row) => ({
+      ...readDecisionFields(row),
+      id: String(row.id),
+      type: row.event_type as AuditEvent["type"],
+      previousCategory: row.previous_category as DowntimeCategory | null,
+      actorId: String(row.actor_id),
+      actorLabel: String(row.actor_label),
+    }));
+    return {
+      fingerprint: stop.fingerprint,
+      ...state(stop),
+      history,
+      analyses: statements.analyses.all(...identifiers(stop)).map(analysisFromRow),
+    };
+  }
+
+  function saveDecision(stop: CanonicalStop, input: DecisionInput) {
+    const parsed = decisionSchema.safeParse(input);
+    if (!parsed.success) throw new DecisionError("invalid_request");
+    const fields = parsed.data;
+    if (fields.fingerprint !== stop.fingerprint) throw new DecisionError("source_changed");
+
+    return inTransaction(database, () => {
+      const current = getDecision(stop);
+      const currentRevision = current?.revision ?? 0;
+      if (current && sameDecision(current, fields)
+        && (fields.expectedRevision === currentRevision || fields.expectedRevision === currentRevision - 1)) return snapshot(stop);
+      if (fields.expectedRevision !== currentRevision) throw new DecisionError("revision_conflict");
+
+      const latest = getLatest(stop);
+      if (fields.analysisId !== (latest?.id ?? null)) throw new DecisionError("invalid_reference");
+      const question = latest?.analysis.clarificationQuestion ?? null;
+      if (fields.clarificationAnswer && question === null) throw new DecisionError("clarification_not_allowed");
+      if (explanationRequired(fields.category, current, latest?.analysis ?? null)
+        && (!meaningfulExplanation(fields.explanation)
+          || (current && current.category !== fields.category && current.explanation === fields.explanation))) {
+        throw new DecisionError("explanation_required");
+      }
+
+      const now = new Date().toISOString();
+      const revision = currentRevision + 1;
+      const key = [...identifiers(stop), stop.fingerprint] as const;
+      const decision = [fields.category, fields.analysisId, fields.explanation, question, fields.clarificationAnswer] as const;
+      statements.saveDecision.run(...key, ...decision, revision, current?.createdAt ?? now, now);
+      statements.addEvent.run(randomUUID(), ...key, current ? "revised" : "confirmed", current?.category ?? null,
+        ...decision, DEMO_ACTOR.id, DEMO_ACTOR.label, revision, now);
+      return snapshot(stop);
+    });
+  }
+
+  return {
+    close: () => database.close(),
+    summary: (stop: CanonicalStop) => state(stop).summary,
+    snapshot,
+    saveDecision,
+    storeAnalysis(stop: CanonicalStop, model: string, result: StopAnalysis) {
+      const analysis = stopAnalysisSchema.parse(result);
+      statements.addAnalysis.run(randomUUID(), ...identifiers(stop), stop.fingerprint, model,
+        JSON.stringify(analysis), new Date().toISOString());
+    },
+  };
+}

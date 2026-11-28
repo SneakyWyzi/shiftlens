@@ -1,16 +1,13 @@
-import type { StopEvidence } from "../../domain/investigation";
-import type { ShiftKey } from "../../domain/types";
+import { canonicalStop, resolveStop } from "../downtime-decisions/canonical";
+import type { CanonicalShift, CanonicalStop } from "../downtime-decisions/canonical";
+import type { StopSnapshot } from "../downtime-decisions/contracts";
+import type { StopAnalysis } from "./analysis-schema";
 import { stopLocatorSchema } from "./analysis-schema";
 import { readBoundedJson } from "./bounded-json";
 import type { AnalysisErrorCode, AnalyzeStopResponse } from "./contracts";
 import { analyzeStop } from "./investigate-stop";
 import { AnalysisError } from "./provider";
 import type { AnalysisProvider } from "./provider";
-
-interface CanonicalShift {
-  readonly shift: ShiftKey;
-  readonly stops: readonly StopEvidence[];
-}
 
 const ERROR_STATUS: Record<AnalysisErrorCode, number> = {
   invalid_request: 400, not_found: 404, busy: 429, model_unavailable: 503,
@@ -28,7 +25,11 @@ function failure(error: AnalysisErrorCode) {
   return json({ ok: false, error }, ERROR_STATUS[error]);
 }
 
-export function createStopAnalysisHandlers(provider: AnalysisProvider, loadShifts: () => Promise<readonly CanonicalShift[]>) {
+export function createStopAnalysisHandlers(
+  provider: AnalysisProvider,
+  loadShifts: () => Promise<readonly CanonicalShift[]>,
+  persist?: (stop: CanonicalStop, analysis: StopAnalysis) => StopSnapshot,
+) {
   let active = false;
   let nextStart = 0;
   let healthCheck: Promise<boolean> | undefined;
@@ -64,13 +65,11 @@ export function createStopAnalysisHandlers(provider: AnalysisProvider, loadShift
       active = true;
       nextStart = Date.now() + 1_500;
       try {
-        const { machineId, shiftId, stopId } = input.data;
-        const shifts = await loadShifts();
-        const entry = shifts.find(({ shift }) => shift.machine_id === machineId && shift.shift_id === shiftId);
-        const stop = entry?.stops.find((candidate) => candidate.recordId === stopId && candidate.state === "STOP");
-        if (!entry || !stop) return failure("not_found");
-        const analysis = await analyzeStop(provider, entry.shift, stop, request.signal);
-        return json({ ok: true, analysis });
+        const resolved = resolveStop(await loadShifts(), input.data);
+        if (!resolved) return failure("not_found");
+        const analysis = await analyzeStop(provider, resolved.shift, resolved.stop, request.signal);
+        const snapshot = persist?.(canonicalStop(resolved.shift, resolved.stop), analysis);
+        return json({ ok: true, analysis, ...(snapshot && { snapshot }) });
       } catch (error) {
         if (error instanceof AnalysisError) {
           if (error.code === "model_unavailable") lastHealth = undefined;

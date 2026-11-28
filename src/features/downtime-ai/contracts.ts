@@ -1,4 +1,5 @@
 import type { StopAnalysis } from "./analysis-schema";
+import type { StopSnapshot } from "../downtime-decisions/contracts";
 
 export const CATEGORY_LABELS = {
   breakdown: "Поломка",
@@ -20,5 +21,5 @@ export type AnalysisErrorCode =
   | "timeout" | "invalid_result" | "evidence_too_large" | "internal_error";
 
 export type AnalyzeStopResponse =
-  | { ok: true; analysis: StopAnalysis }
+  | { ok: true; analysis: StopAnalysis; snapshot?: StopSnapshot }
   | { ok: false; error: AnalysisErrorCode };

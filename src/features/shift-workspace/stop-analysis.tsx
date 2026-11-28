@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { StopAnalysis } from "../downtime-ai/analysis-schema";
 import { CATEGORY_LABELS } from "../downtime-ai/contracts";
 import type { AnalysisErrorCode, AnalyzeStopResponse, DowntimeCategory, StopLocator } from "../downtime-ai/contracts";
+import type { StopSnapshot, StoredAnalysis } from "../downtime-decisions/contracts";
 
 const ENDPOINT = "/api/stop-analysis";
 
@@ -25,12 +26,15 @@ const STATUS_TEXT: Record<StopAnalysis["status"], string> = {
 
 type AnalysisState =
   | { phase: "idle" | "loading" }
-  | { phase: "success"; analysis: StopAnalysis }
   | { phase: "error"; error: AnalysisErrorCode };
 
-export function StopAnalysisSection({ locator, onUseDraft }: {
+export function StopAnalysisSection({ locator, stored, disabled, onSnapshot, onUseDraft, onRunning }: {
   locator: StopLocator;
+  stored: StoredAnalysis | null;
+  disabled: boolean;
+  onSnapshot: (snapshot: StopSnapshot) => void;
   onUseDraft: (category: DowntimeCategory) => void;
+  onRunning: (running: boolean) => void;
 }) {
   const [availability, setAvailability] = useState<boolean | null>(null);
   const [state, setState] = useState<AnalysisState>({ phase: "idle" });
@@ -64,6 +68,7 @@ export function StopAnalysisSection({ locator, onUseDraft }: {
     const request = new AbortController();
     const deadline = AbortSignal.timeout(125_000);
     active.current = request;
+    onRunning(true);
     setState({ phase: "loading" });
     try {
       const response = await fetch(ENDPOINT, {
@@ -74,9 +79,10 @@ export function StopAnalysisSection({ locator, onUseDraft }: {
       });
       const result: AnalyzeStopResponse = await response.json();
       if (request.signal.aborted) return;
-      if (response.ok && result.ok) {
+      if (response.ok && result.ok && result.snapshot) {
         setAvailability(true);
-        setState({ phase: "success", analysis: result.analysis });
+        onSnapshot(result.snapshot);
+        setState({ phase: "idle" });
       } else {
         const error = result.ok === false && Object.hasOwn(ERROR_TEXT, result.error) ? result.error : "internal_error";
         if (error === "model_unavailable") setAvailability(false);
@@ -88,6 +94,7 @@ export function StopAnalysisSection({ locator, onUseDraft }: {
       }
     } finally {
       if (active.current === request) active.current = null;
+      if (!request.signal.aborted) onRunning(false);
     }
   }
 
@@ -100,16 +107,16 @@ export function StopAnalysisSection({ locator, onUseDraft }: {
         </p>
       </header>
       <div className="analysis-action">
-        <button type="button" className="analysis-button" disabled={state.phase === "loading"} onClick={startAnalysis}>
-          {state.phase === "error" ? "Повторить анализ" : "Проанализировать остановку"}
+        <button type="button" className="analysis-button" disabled={disabled || state.phase === "loading"} onClick={startAnalysis}>
+          {stored || state.phase === "error" ? "Повторить анализ" : "Проанализировать остановку"}
         </button>
         <div className="analysis-progress" role="status">
-          {state.phase === "idle" && "Анализ не запущен"}
+          {state.phase === "idle" && !stored && !disabled && "Анализ не запущен"}
           {state.phase === "loading" && "Анализ источников…"}
         </div>
       </div>
       {state.phase === "error" && <p className="analysis-error" role="alert">{ERROR_TEXT[state.error]}</p>}
-      {state.phase === "success" && <AnalysisResult analysis={state.analysis} onUseDraft={onUseDraft} />}
+      {stored && <AnalysisResult analysis={stored.analysis} onUseDraft={onUseDraft} />}
     </section>
   );
 }
@@ -125,8 +132,8 @@ function AnalysisResult({ analysis, onUseDraft }: { analysis: StopAnalysis; onUs
       <p className="analysis-category">{category === null ? "Категория не определена" : CATEGORY_LABELS[category]}</p>
       <p>{analysis.explanation}</p>
       {analysis.evidenceReferences.length > 0 && (
-        <div className="analysis-details">
-          <h5>Ссылки на источники</h5>
+        <details className="analysis-details">
+          <summary>Ссылки на источники ({analysis.evidenceReferences.length})</summary>
           <ul>
             {analysis.evidenceReferences.map((item) => (
               <li key={JSON.stringify([item.source, item.recordId])}>
@@ -134,7 +141,7 @@ function AnalysisResult({ analysis, onUseDraft }: { analysis: StopAnalysis; onUs
               </li>
             ))}
           </ul>
-        </div>
+        </details>
       )}
       {analysis.discrepancies.length > 0 && (
         <div className="analysis-details">

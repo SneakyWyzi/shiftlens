@@ -5,13 +5,55 @@ import type { StopEvidence } from "@/domain/investigation";
 import type { Shift } from "@/domain/types";
 import { CATEGORY_LABELS } from "../downtime-ai/contracts";
 import type { DowntimeCategory } from "../downtime-ai/contracts";
+import { explanationRequired, locateStop, meaningfulExplanation } from "../downtime-decisions/contracts";
+import type { DecisionErrorCode, DecisionInput, InvestigationResponse, StopSnapshot, StopSummary } from "../downtime-decisions/contracts";
+import { InvestigationStatus } from "./downtime";
 import { durationLabel, sourceClock, sourceDate, sourceInterval, sourceZone } from "./presentation";
 import { StopAnalysisSection } from "./stop-analysis";
 
-export function StopPanel({ stop, shift, onClose }: { stop: StopEvidence; shift: Shift; onClose: () => void }) {
+const ENDPOINT = "/api/stop-investigation";
+const decisionErrors: Record<DecisionErrorCode, string> = {
+  invalid_request: "Проверьте содержание и длину введённых полей.",
+  not_found: "В текущих данных эта остановка отсутствует.",
+  invalid_reference: "Анализ обновился. Загрузите актуальные данные и проверьте черновик.",
+  source_changed: "Исходные записи изменились. Обновите страницу и сверьте источники.",
+  revision_conflict: "Решение уже изменилось. Загрузите актуальную версию перед сохранением.",
+  explanation_required: "Укажите обоснование выбранной категории.",
+  clarification_not_allowed: "Ответ можно сохранить вместе с актуальным вопросом ИИ.",
+  internal_error: "Не удалось обратиться к журналу решений. Повторите попытку.",
+};
+
+export function StopPanel({ stop, shift, evidenceFingerprint, onClose, onSummary }: {
+  stop: StopEvidence;
+  shift: Shift;
+  evidenceFingerprint?: string;
+  onClose: () => void;
+  onSummary: (summary: StopSummary) => void;
+}) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const requestScope = useRef<AbortController | null>(null);
+  const savingRef = useRef(false);
+  const [snapshot, setSnapshot] = useState<StopSnapshot | null>(null);
   const [draft, setDraft] = useState<DowntimeCategory | null>(null);
+  const [explanation, setExplanation] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [reload, setReload] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [feedback, setFeedback] = useState<{ text: string; error?: DecisionErrorCode } | null>(null);
+  const locator = locateStop(shift, stop.recordId);
+  const query = new URLSearchParams({ ...locator }).toString();
+  const current = snapshot?.decision ?? null;
+  const latest = snapshot?.latestAnalysis ?? null;
+  const question = latest?.analysis.clarificationQuestion;
+  const needsExplanation = draft ? explanationRequired(draft, current, latest?.analysis ?? null) : false;
+  const hasChanges = !current || draft !== current.category
+    || explanation.trim() !== current.explanation
+    || (question && answer.trim() !== current.clarificationAnswer);
+  const blocked = feedback?.error && ["source_changed", "invalid_reference", "revision_conflict"].includes(feedback.error);
+  const canSave = snapshot && snapshot.fingerprint === evidenceFingerprint && draft && hasChanges && !saving && !analyzing && !blocked
+    && (!needsExplanation || (meaningfulExplanation(explanation) && !(current?.category !== draft && current?.explanation === explanation.trim())));
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -21,8 +63,78 @@ export function StopPanel({ stop, shift, onClose }: { stop: StopEvidence; shift:
     }
   }, []);
 
+  useEffect(() => {
+    const scope = new AbortController();
+    requestScope.current = scope;
+    async function load() {
+      try {
+        const response = await fetch(`${ENDPOINT}?${query}`, { cache: "no-store", signal: scope.signal });
+        const result: InvestigationResponse = await response.json();
+        if (scope.signal.aborted) return;
+        if (result.ok) {
+          if (result.snapshot.fingerprint !== evidenceFingerprint) {
+            setFeedback({ error: "source_changed", text: decisionErrors.source_changed });
+            return;
+          }
+          setSnapshot(result.snapshot);
+          const { decision, latestAnalysis } = result.snapshot;
+          setDraft(decision?.category ?? null);
+          setExplanation(decision?.explanation ?? "");
+          setAnswer(decision && decision.analysisId === latestAnalysis?.id ? decision.clarificationAnswer : "");
+          setFeedback(null);
+        } else {
+          setFeedback({ error: result.error, text: decisionErrors[result.error] });
+        }
+      } catch {
+        if (!scope.signal.aborted) setFeedback({ error: "internal_error", text: decisionErrors.internal_error });
+      }
+    }
+    void load();
+    return () => scope.abort();
+  }, [evidenceFingerprint, query, reload]);
+
+  function chooseCategory(category: DowntimeCategory) {
+    setDraft(category);
+    if (current && explanation === current.explanation && category !== current.category) setExplanation("");
+    if (!blocked) setFeedback(null);
+  }
+
+  async function save() {
+    if (!canSave || !snapshot || !draft || savingRef.current || !requestScope.current) return;
+    const signal = requestScope.current.signal;
+    const payload: DecisionInput = {
+      ...locator, fingerprint: snapshot.fingerprint, expectedRevision: current?.revision ?? 0,
+      category: draft, analysisId: latest?.id ?? null, explanation, clarificationAnswer: question ? answer : "",
+    };
+    savingRef.current = true;
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const response = await fetch(ENDPOINT, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal,
+      });
+      const result: InvestigationResponse = await response.json();
+      if (signal.aborted) return;
+      if (result.ok) {
+        setSnapshot(result.snapshot);
+        setExplanation(result.snapshot.decision?.explanation ?? "");
+        setAnswer(result.snapshot.decision?.clarificationAnswer ?? "");
+        onSummary(result.snapshot.summary);
+        setFeedback({ text: current ? "Изменение сохранено" : "Решение подтверждено" });
+      } else {
+        setFeedback({ error: result.error, text: decisionErrors[result.error] });
+      }
+    } catch {
+      if (!signal.aborted) setFeedback({ error: "internal_error", text: decisionErrors.internal_error });
+    } finally {
+      savingRef.current = false;
+      if (!signal.aborted) setSaving(false);
+    }
+  }
+
   return (
     <dialog ref={dialogRef} className="stop-panel" onClose={onClose} aria-labelledby="stop-panel-title">
+      <div className="stop-panel-layout">
       <header className="stop-panel-header">
         <div>
           <p className="stop-panel-context">{shift.machine_id}<span aria-hidden="true">/</span>Смена {shift.shift_id}</p>
@@ -37,6 +149,7 @@ export function StopPanel({ stop, shift, onClose }: { stop: StopEvidence; shift:
           <div>
             <p className="interval-value">{sourceInterval(stop)}</p>
             <p className="interval-meta">{sourceDate(stop.start)} · {sourceZone(stop.start)}</p>
+            {snapshot && <p className="incident-status"><InvestigationStatus summary={snapshot.summary} /></p>}
           </div>
           <div>
             <p className="stop-duration">{durationLabel(stop.durationSeconds)}</p>
@@ -66,21 +179,97 @@ export function StopPanel({ stop, shift, onClose }: { stop: StopEvidence; shift:
           ))}
         </EvidenceSection>
 
-        <StopAnalysisSection locator={{ machineId: shift.machine_id, shiftId: shift.shift_id, stopId: stop.recordId }} onUseDraft={setDraft} />
-        <fieldset className="category-fieldset" aria-describedby="category-help">
+        {snapshot?.summary.status === "stale" && <p className="analysis-error">Источники изменились. Прежнее решение доступно в истории. Для текущих записей требуется новое подтверждение.</p>}
+        <StopAnalysisSection locator={locator} stored={latest} disabled={!snapshot || saving || Boolean(blocked)}
+          onUseDraft={chooseCategory} onRunning={setAnalyzing} onSnapshot={(next) => {
+            if (next.fingerprint !== evidenceFingerprint) {
+              setFeedback({ error: "source_changed", text: decisionErrors.source_changed });
+              return;
+            }
+            if (question !== next.latestAnalysis?.analysis.clarificationQuestion) setAnswer("");
+            setSnapshot(next);
+            onSummary(next.summary);
+          }} />
+        <fieldset className="category-fieldset" disabled={!snapshot || saving} aria-describedby="category-help">
           <legend>Решение мастера</legend>
+          {current && <p className="current-decision">
+            <strong>{CATEGORY_LABELS[current.category]}</strong> · версия {current.revision} · <time dateTime={current.updatedAt}>{eventTime(current.updatedAt)}</time>
+          </p>}
+          {current?.clarificationAnswer && current.analysisId !== latest?.id && (
+            <p className="current-decision">Сохранённый ответ: {current.clarificationAnswer}</p>
+          )}
           <div className="category-grid">
             {(Object.keys(CATEGORY_LABELS) as DowntimeCategory[]).map((category) => (
               <label key={category}>
-                <input type="radio" name="stop-category" value={category} checked={draft === category} onChange={() => setDraft(category)} />
+                <input type="radio" name="stop-category" value={category} checked={draft === category} onChange={() => chooseCategory(category)} />
                 {CATEGORY_LABELS[category]}
               </label>
             ))}
           </div>
-          <p id="category-help">Черновик действует до закрытия панели. Подтверждение и сохранение недоступны.</p>
+          {question && <label className="decision-field">
+            Ответ на уточняющий вопрос
+            <textarea maxLength={1200} rows={2} value={answer} onChange={(event) => setAnswer(event.target.value)} />
+          </label>}
+          <label className="decision-field">
+            <span>Обоснование решения {needsExplanation && <small>· обязательно</small>}</span>
+            <textarea maxLength={1000} rows={2} value={explanation} required={needsExplanation} onChange={(event) => setExplanation(event.target.value)} />
+          </label>
+          <p id="category-help">{needsExplanation ? "Укажите причину, опираясь на источники или уточнение." : "Категория учитывается в итогах после подтверждения."}</p>
         </fieldset>
+        {snapshot && <DecisionHistory snapshot={snapshot} />}
+      </div>
+      <footer className="decision-actions">
+        {feedback && <p role={feedback.error ? "alert" : "status"} data-error={Boolean(feedback.error)}>{feedback.text}</p>}
+        {!snapshot && !feedback && <p role="status">Загрузка решения…</p>}
+        <div>
+          {(blocked || (!snapshot && feedback)) && feedback?.error !== "source_changed" && (
+            <button type="button" className="analysis-button" onClick={() => {
+              setSnapshot(null);
+              setFeedback(null);
+              setReload((version) => version + 1);
+            }}>Загрузить актуальное</button>
+          )}
+          <button type="button" className="decision-submit" disabled={!canSave} onClick={save}>
+            {saving ? "Сохранение…" : current ? "Сохранить изменение" : "Подтвердить решение"}
+          </button>
+        </div>
+      </footer>
       </div>
     </dialog>
+  );
+}
+
+const auditTime = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "medium", timeZone: "UTC" });
+
+function eventTime(timestamp: string) {
+  return `${auditTime.format(new Date(timestamp))} UTC`;
+}
+
+function DecisionHistory({ snapshot }: { snapshot: StopSnapshot }) {
+  return (
+    <details className="decision-history">
+      <summary>История решений ({snapshot.history.length})</summary>
+      {snapshot.history.length === 0 ? <p>Решений пока нет.</p> : (
+        <ol>{snapshot.history.map((event) => {
+          const analysis = snapshot.analyses.find(({ id }) => id === event.analysisId);
+          return (
+            <li key={event.id}>
+              <div className="history-heading">
+                <strong>{event.previousCategory ? `${CATEGORY_LABELS[event.previousCategory]} → ` : ""}{CATEGORY_LABELS[event.category]}</strong>
+                <span>Версия {event.revision}{event.fingerprint !== snapshot.fingerprint ? " · прежние исходные данные" : ""}</span>
+              </div>
+              <p className="history-meta"><time dateTime={event.createdAt}>{eventTime(event.createdAt)}</time> · {event.actorLabel}</p>
+              {event.explanation && <p>{event.explanation}</p>}
+              {event.clarificationQuestion && <p><strong>Вопрос ИИ:</strong> {event.clarificationQuestion}</p>}
+              {event.clarificationAnswer && <p><strong>Ответ мастера:</strong> {event.clarificationAnswer}</p>}
+              {analysis && <details className="analysis-details"><summary>Связанный анализ · {analysis.model}</summary>
+                <p>{analysis.analysis.explanation}</p>
+              </details>}
+            </li>
+          );
+        })}</ol>
+      )}
+    </details>
   );
 }
 
