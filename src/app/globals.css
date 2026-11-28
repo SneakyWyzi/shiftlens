@@ -409,6 +409,7 @@ html:has(.stop-panel[open]) { overflow: hidden; }
 .history-heading span, .history-meta { color: var(--color-muted); font-size: .75rem; }
 
 .journal-heading h1 { font: 600 1.625rem/1.15 var(--font-condensed); letter-spacing: -.02em; }
+.journal-linked-scope { font-size: .75rem; padding: 3px 0; }
 .journal-controls label { display: grid; align-content: start; gap: 4px; min-width: 0; color: var(--color-muted); font-size: .75rem; }
 .journal-controls :is(select, input) {
   min-width: 0; width: 100%; min-height: 34px; padding: 5px 8px; border: 1px solid var(--line);

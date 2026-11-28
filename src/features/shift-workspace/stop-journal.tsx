@@ -2,7 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import type { Role } from "../auth/permissions";
 import { CATEGORY_LABELS } from "../downtime-ai/contracts";
-import { STATUS_LABELS } from "../downtime-decisions/contracts";
+import { ISSUE_LABELS, STATUS_LABELS } from "../downtime-decisions/contracts";
 import type { StopSummary, SummaryIndex } from "../downtime-decisions/contracts";
 import { ControllerMessage, EvidenceAvailability, InvestigationStatus, StopCategory } from "./downtime";
 import { filterJournal, journalEntries } from "./journal-data";
@@ -22,6 +22,9 @@ export function readJournalFilters(params: Pick<URLSearchParams, "get">): Journa
   const category = params.get("category") ?? "";
   const status = params.get("status") ?? "";
   const sort = params.get("sort") ?? "";
+  const issue = params.get("issue") ?? "";
+  const from = params.get("from") ?? "";
+  const to = params.get("to") ?? "";
   return {
     machine: params.get("machine") ?? "",
     shift: params.get("shift") ?? "",
@@ -29,6 +32,9 @@ export function readJournalFilters(params: Pick<URLSearchParams, "get">): Journa
     status: Object.hasOwn(STATUS_LABELS, status) ? status as JournalFilters["status"] : "",
     search: (params.get("search") ?? "").slice(0, 192),
     sort: Object.hasOwn(sortLabels, sort) ? sort as JournalFilters["sort"] : "recent",
+    ...(Object.hasOwn(ISSUE_LABELS, issue) && { issue: issue as JournalFilters["issue"] }),
+    ...(/^\d{4}-\d{2}-\d{2}$/u.test(from) && { from }),
+    ...(/^\d{4}-\d{2}-\d{2}$/u.test(to) && { to }),
   };
 }
 
@@ -75,6 +81,9 @@ export function StopJournal({ shifts, summaries, filters, role, onFilters, onSum
             onChange={(event) => onFilters({ ...filters, search: event.target.value })} /></label>
           <button type="button" className="analysis-button journal-reset" disabled={!filtered && filters.sort === "recent"} onClick={() => onFilters(null)}>Сбросить фильтры</button>
         </div>
+        {(filters.from || filters.to || filters.issue) && <p className="journal-linked-scope text-muted">
+          {[filters.from && `С ${filters.from}`, filters.to && `по ${filters.to}`, filters.issue && ISSUE_LABELS[filters.issue]].filter(Boolean).join(" · ")}
+        </p>}
         <div className="journal-summary">
           <dl aria-label="Итоги по фильтрам" aria-live="polite">
             <div><dt>Остановок</dt><dd>{countLabel(records.length)}</dd></div>

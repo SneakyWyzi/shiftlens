@@ -56,6 +56,7 @@ export function openInvestigationRepository(path: string) {
 
   const statements = {
     latest: database.prepare(`SELECT * FROM ai_analyses WHERE ${version} ORDER BY rowid DESC LIMIT 1`),
+    byAnalysisId: database.prepare(`SELECT * FROM ai_analyses WHERE ${version} AND id = ?`),
     analyses: database.prepare(`SELECT * FROM ai_analyses WHERE ${identity} ORDER BY rowid DESC`),
     decision: database.prepare(`SELECT * FROM decisions WHERE ${version}`),
     hasStale: database.prepare(`SELECT 1 FROM decisions WHERE ${identity} AND fingerprint <> ? LIMIT 1`),
@@ -94,7 +95,20 @@ export function openInvestigationRepository(path: string) {
     const decision = getDecision(stop);
     const latestAnalysis = getLatest(stop);
     const stale = !decision && Boolean(statements.hasStale.get(...identifiers(stop), stop.fingerprint));
-    return { decision, latestAnalysis, summary: classifyStatus(stop.fingerprint, decision, latestAnalysis?.analysis ?? null, stale) };
+    return { decision, latestAnalysis, stale };
+  }
+
+  function summarize(stop: CanonicalStop, { decision, latestAnalysis, stale } = state(stop)) {
+    const summary = classifyStatus(stop.fingerprint, decision, latestAnalysis?.analysis ?? null, stale);
+    if (decision?.analysisId) {
+      if (decision.analysisId === latestAnalysis?.id) {
+        summary.decisionAnalysisStatus = latestAnalysis.analysis.status;
+      } else {
+        const row = statements.byAnalysisId.get(...identifiers(stop), stop.fingerprint, decision.analysisId);
+        if (row) summary.decisionAnalysisStatus = analysisFromRow(row).analysis.status;
+      }
+    }
+    return summary;
   }
 
   function snapshot(stop: CanonicalStop) {
@@ -107,9 +121,12 @@ export function openInvestigationRepository(path: string) {
       actorLabel: String(row.actor_label),
       actorRole: row.actor_role as AuditEvent["actorRole"],
     }));
+    const resolution = state(stop);
     return {
       fingerprint: stop.fingerprint,
-      ...state(stop),
+      decision: resolution.decision,
+      latestAnalysis: resolution.latestAnalysis,
+      summary: summarize(stop, resolution),
       history,
       analyses: statements.analyses.all(...identifiers(stop)).map(analysisFromRow),
     };
@@ -152,7 +169,7 @@ export function openInvestigationRepository(path: string) {
 
   return {
     close: () => database.close(),
-    summary: (stop: CanonicalStop) => state(stop).summary,
+    summary: summarize,
     snapshot,
     saveDecision,
     storeAnalysis(stop: CanonicalStop, model: string, result: StopAnalysis) {

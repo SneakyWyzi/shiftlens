@@ -11,7 +11,7 @@ export function proxy(request: NextRequest) {
         status: 403, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store" },
       });
   }
-  const protectedPage = ["/", "/stops", "/monitoring"].includes(request.nextUrl.pathname);
+  const protectedPage = ["/", "/stops", "/monitoring", "/analytics"].includes(request.nextUrl.pathname);
   const response = protectedPage && !requestToken(request.headers, scope)
     ? NextResponse.redirect(new URL("/login", scope.origin)) : NextResponse.next();
   response.headers.set("Cache-Control", "private, no-store");
@@ -19,4 +19,4 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/", "/stops", "/monitoring", "/login", "/api/:path*"] };
+export const config = { matcher: ["/", "/stops", "/monitoring", "/analytics", "/login", "/api/:path*"] };

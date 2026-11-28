@@ -49,6 +49,8 @@ export interface StopSummary {
   status: InvestigationStatus;
   category: DowntimeCategory | null;
   suggestedCategory: DowntimeCategory | null;
+  analysisStatus?: StopAnalysis["status"];
+  decisionAnalysisStatus?: StopAnalysis["status"];
 }
 
 export interface StopSnapshot {
@@ -71,6 +73,23 @@ export type DecisionErrorCode = "invalid_request" | "not_found" | "invalid_refer
 export type InvestigationResponse = { ok: true; snapshot: StopSnapshot } | { ok: false; error: DecisionErrorCode };
 export type SummaryIndex = Record<string, StopSummary>;
 
+export const ISSUE_LABELS = {
+  pending: "Без решения",
+  conflicting: "Противоречия без решения",
+  insufficient: "Недостаток сведений без решения",
+  resolvedConflict: "Противоречия с решением мастера",
+  resolvedInsufficient: "Недостаток сведений с решением мастера",
+} as const;
+
+export type InvestigationIssue = keyof typeof ISSUE_LABELS;
+
+export function matchesIssue(summary: StopSummary | undefined, issue: InvestigationIssue) {
+  if (issue === "pending") return !summary?.category;
+  if (issue === "resolvedConflict") return Boolean(summary?.category) && summary?.decisionAnalysisStatus === "conflicting";
+  if (issue === "resolvedInsufficient") return Boolean(summary?.category) && summary?.decisionAnalysisStatus === "insufficient";
+  return !summary?.category && summary?.analysisStatus === issue;
+}
+
 export function stopKey({ machineId, shiftId, stopId }: StopLocator) {
   return JSON.stringify([machineId, shiftId, stopId]);
 }
@@ -82,7 +101,8 @@ export function locateStop(shift: { machine_id: string; shift_id: string }, stop
 export function classifyStatus(fingerprint: string, decision: Decision | null, latest: StopAnalysis | null, stale: boolean): StopSummary {
   const status = decision ? (decision.revision > 1 ? "corrected" : "confirmed")
     : stale ? "stale" : latest ? (latest.status === "consistent" ? "ai_recommended" : "needs_clarification") : "unreviewed";
-  return { fingerprint, status, category: decision?.category ?? null, suggestedCategory: latest?.category ?? null };
+  return { fingerprint, status, category: decision?.category ?? null, suggestedCategory: latest?.category ?? null,
+    ...(latest && { analysisStatus: latest.status }) };
 }
 
 export function explanationRequired(category: DowntimeCategory, decision: Decision | null, analysis: StopAnalysis | null) {

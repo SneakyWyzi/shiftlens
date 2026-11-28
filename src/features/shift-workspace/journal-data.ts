@@ -2,8 +2,8 @@ import type { StopEvidence } from "@/domain/investigation";
 import type { Shift } from "@/domain/types";
 import { CATEGORY_LABELS } from "../downtime-ai/contracts";
 import type { DowntimeCategory } from "../downtime-ai/contracts";
-import { locateStop, stopKey } from "../downtime-decisions/contracts";
-import type { InvestigationStatus, StopSummary, SummaryIndex } from "../downtime-decisions/contracts";
+import { locateStop, matchesIssue, stopKey } from "../downtime-decisions/contracts";
+import type { InvestigationIssue, InvestigationStatus, StopSummary, SummaryIndex } from "../downtime-decisions/contracts";
 import type { ShiftInvestigation } from "./presentation";
 
 export interface JournalEntry {
@@ -20,6 +20,9 @@ export interface JournalFilters {
   status: InvestigationStatus | "";
   search: string;
   sort: "recent" | "oldest" | "longest" | "shortest";
+  from?: string;
+  to?: string;
+  issue?: InvestigationIssue | "";
 }
 
 export function journalEntries(shifts: readonly ShiftInvestigation[], summaries: SummaryIndex): JournalEntry[] {
@@ -34,6 +37,9 @@ export function filterJournal(entries: readonly JournalEntry[], filters: Journal
   const records = entries.filter(({ shift, stop, summary }) => {
     if (filters.machine && shift.machine_id !== filters.machine) return false;
     if (filters.shift && shift.shift_id !== filters.shift) return false;
+    const date = shift.start.source.slice(0, 10);
+    if ((filters.from && date < filters.from) || (filters.to && date > filters.to)) return false;
+    if (filters.issue && !matchesIssue(summary, filters.issue)) return false;
     if (filters.status && (summary?.status ?? "unreviewed") !== filters.status) return false;
     if (filters.category && (summary?.category ?? "unclassified") !== filters.category) return false;
     const fields = [stop.recordId, ...stop.messages.map(({ message }) => message), ...stop.notes.map(({ comment }) => comment)];
