@@ -1,6 +1,6 @@
 export const ROLES = ["master", "manager", "admin"] as const;
 export type Role = typeof ROLES[number];
-export type Permission = "read" | "analyze" | "decide" | "manageUsers";
+export type Permission = "read" | "analyze" | "decide" | "manageUsers" | "controlReplay";
 
 export interface UserIdentity {
   id: string;
@@ -13,7 +13,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 };
 
 const grants: Record<Role, readonly Permission[]> = {
-  master: ["read", "analyze", "decide"],
+  master: ["read", "analyze", "decide", "controlReplay"],
   manager: ["read", "analyze"],
   admin: ["read", "manageUsers"],
 };

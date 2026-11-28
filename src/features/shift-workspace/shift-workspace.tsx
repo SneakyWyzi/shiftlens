@@ -1,11 +1,9 @@
 "use client";
 
-import { Activity, ChevronDown, ChevronRight, LayoutDashboard, ListChecks } from "lucide-react";
-import Link from "next/link";
+import { ChevronDown } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import type { Role, UserIdentity } from "../auth/permissions";
-import { SidebarAccount } from "../auth/sidebar-account";
 import { aggregateDowntime } from "../downtime-decisions/aggregation";
 import { locateStop, stopKey } from "../downtime-decisions/contracts";
 import type { StopSummary, SummaryIndex } from "../downtime-decisions/contracts";
@@ -17,16 +15,7 @@ import type { JournalFilters } from "./journal-data";
 import { readJournalFilters, StopJournal } from "./stop-journal";
 import { StopPanel } from "./stop-panel";
 import { Timeline } from "./timeline";
-
-const navigation = [
-  { id: "overview", path: "/", label: "Обзор смены", icon: LayoutDashboard },
-  { id: "journal", path: "/stops", label: "Журнал остановок", icon: ListChecks },
-] as const;
-
-function withContext(path: string, values: Record<string, string>) {
-  const query = new URLSearchParams(Object.entries(values).filter(([, value]) => Boolean(value)));
-  return query.size ? `${path}?${query}` : path;
-}
+import { withContext, WorkspaceShell } from "./workspace-shell";
 
 export function ShiftWorkspace({ shifts, summaries, view, user }: {
   shifts: readonly ShiftInvestigation[];
@@ -48,7 +37,6 @@ export function ShiftWorkspace({ shifts, summaries, view, user }: {
     ?? shifts.find(({ shift }) => shift.machine_id === "TPA-01" && shift.shift_id === "S01") ?? shifts[0];
   const machines = Array.from(new Set(shifts.map(({ shift }) => shift.machine_id))).sort();
   const machineShifts = shifts.filter(({ shift }) => shift.machine_id === current?.shift.machine_id);
-  const section = view === "overview" ? navigation[0] : navigation[1];
   const context = { machine, shift: selectedShift };
   const changeShift = (shift: ShiftInvestigation["shift"]) => window.history.replaceState(null, "", withContext("/", {
     machine: shift.machine_id, shift: shift.shift_id,
@@ -62,27 +50,8 @@ export function ShiftWorkspace({ shifts, summaries, view, user }: {
   }
 
   return (
-    <div className="app-shell">
-      <a href="#main-content" className="skip-link">К содержанию</a>
-      <aside className="sidebar">
-        <Link className="brand" href={withContext("/", context)} prefetch={false} aria-label="ShiftLens, обзор смены">
-          <Activity className="brand-icon" size={21} strokeWidth={1.8} />
-          <span>ShiftLens</span>
-        </Link>
-        <nav aria-label="Разделы рабочего пространства" className="sidebar-nav">
-          {navigation.map(({ id, path, label, icon: Icon }) => (
-            <Link key={id} href={section.id === id ? withContext(path, Object.fromEntries(params)) : withContext(path, context)}
-              prefetch={false} title={label} aria-current={section.id === id ? "page" : undefined}>
-              <Icon size={17} /><span>{label}</span>
-            </Link>
-          ))}
-        </nav>
-        <SidebarAccount user={user} />
-      </aside>
-      <div className="app-content">
-        <header className="topbar">
-          <div className="breadcrumbs"><span>Производство</span><ChevronRight size={13} aria-hidden="true" /><strong>{section.label}</strong></div>
-          {view === "overview" && current && (
+    <WorkspaceShell user={user} view={view} context={context} currentQuery={Object.fromEntries(params)}
+      toolbar={view === "overview" && current && (
             <div className="shift-selectors" role="group" aria-label="Выбор станка и смены">
               <label className="select-control">
                 <span>Станок</span>
@@ -105,9 +74,7 @@ export function ShiftWorkspace({ shifts, summaries, view, user }: {
                 <ChevronDown size={15} aria-hidden="true" />
               </label>
             </div>
-          )}
-        </header>
-        <main id="main-content" className="workspace" tabIndex={-1}>
+      )}>
           {view === "journal" ? (
             <StopJournal shifts={shifts} summaries={visibleSummaries} filters={filters} role={user.role} onFilters={changeFilters} onSummary={updateSummary} />
           ) : current ? (
@@ -116,9 +83,7 @@ export function ShiftWorkspace({ shifts, summaries, view, user }: {
           ) : (
             <section id="overview" className="surface p-6"><h1 className="text-xl font-semibold">Нет загруженных смен</h1><p className="mt-2 text-muted">Добавьте файлы CSV набора данных кейса.</p></section>
           )}
-        </main>
-      </div>
-    </div>
+    </WorkspaceShell>
   );
 }
 

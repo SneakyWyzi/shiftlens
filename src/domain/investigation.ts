@@ -1,6 +1,7 @@
 import type {
   Interval, MachineMessage, MachineState, ShiftDataset, SourceTime, SupervisorNote,
 } from "./types";
+import { calculateOeeFactors, ratio } from "./oee";
 
 export interface TimelineSegment extends Interval {
   readonly state: MachineState;
@@ -58,12 +59,6 @@ function matchStopEvidence(timeline: readonly TimelineSegment[], { messages, not
   return stops;
 }
 
-function ratio(numerator: number, denominator: number): number | null {
-  if (denominator <= 0) return null;
-  const result = numerator / denominator;
-  return Number.isFinite(result) ? result : null;
-}
-
 function calculateMetrics({ shift, plannedBreaks, quality }: ShiftDataset, timeline: readonly TimelineSegment[]) {
   const byStateMs: Record<MachineState, number> = { RUN: 0, STOP: 0, BREAK: 0, NO_SIGNAL: 0 };
   for (const segment of timeline) byStateMs[segment.state] += durationMs(segment);
@@ -79,14 +74,10 @@ function calculateMetrics({ shift, plannedBreaks, quality }: ShiftDataset, timel
   const completeSignal = byStateMs.NO_SIGNAL === 0;
   const wholeShiftCounts = qualityScope === "whole_shift";
 
-  const availability = completeSignal ? ratio(runSeconds, plannedSeconds) : null;
-  const performance = completeSignal && wholeShiftCounts && idealSecondsPerItem !== null
-    ? ratio(produced * idealSecondsPerItem, runSeconds)
-    : null;
-  const qualityRate = ratio(good, produced);
-  const oee = availability !== null && performance !== null && qualityRate !== null
-    ? availability * performance * qualityRate
-    : null;
+  const factors = calculateOeeFactors({
+    runSeconds, plannedSeconds, completeSignal, idealSecondsPerItem,
+    performanceProduction: wholeShiftCounts ? produced : null, qualityCounts: { produced, rejected },
+  });
 
   return {
     shiftSeconds: shiftMs / 1000,
@@ -107,10 +98,7 @@ function calculateMetrics({ shift, plannedBreaks, quality }: ShiftDataset, timel
     good,
     shortfall: wholeShiftCounts ? Math.max(0, shift.target_good - good) : null,
     qualityScope,
-    availability,
-    performance,
-    quality: qualityRate,
-    oee,
+    ...factors,
   };
 }
 
