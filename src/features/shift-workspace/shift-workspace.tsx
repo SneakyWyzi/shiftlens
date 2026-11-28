@@ -4,6 +4,8 @@ import { Activity, ChevronDown, ChevronRight, LayoutDashboard, ListChecks } from
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
+import type { Role, UserIdentity } from "../auth/permissions";
+import { SidebarAccount } from "../auth/sidebar-account";
 import { aggregateDowntime } from "../downtime-decisions/aggregation";
 import { locateStop, stopKey } from "../downtime-decisions/contracts";
 import type { StopSummary, SummaryIndex } from "../downtime-decisions/contracts";
@@ -26,10 +28,11 @@ function withContext(path: string, values: Record<string, string>) {
   return query.size ? `${path}?${query}` : path;
 }
 
-export function ShiftWorkspace({ shifts, summaries, view }: {
+export function ShiftWorkspace({ shifts, summaries, view, user }: {
   shifts: readonly ShiftInvestigation[];
   summaries: SummaryIndex;
   view: "overview" | "journal";
+  user: Pick<UserIdentity, "displayName" | "role">;
 }) {
   const params = useSearchParams();
   const router = useRouter();
@@ -74,6 +77,7 @@ export function ShiftWorkspace({ shifts, summaries, view }: {
             </Link>
           ))}
         </nav>
+        <SidebarAccount user={user} />
       </aside>
       <div className="app-content">
         <header className="topbar">
@@ -105,10 +109,10 @@ export function ShiftWorkspace({ shifts, summaries, view }: {
         </header>
         <main id="main-content" className="workspace" tabIndex={-1}>
           {view === "journal" ? (
-            <StopJournal shifts={shifts} summaries={visibleSummaries} filters={filters} onFilters={changeFilters} onSummary={updateSummary} />
+            <StopJournal shifts={shifts} summaries={visibleSummaries} filters={filters} role={user.role} onFilters={changeFilters} onSummary={updateSummary} />
           ) : current ? (
             <ShiftView key={JSON.stringify([current.shift.machine_id, current.shift.shift_id])} investigation={current}
-              summaries={visibleSummaries} onSummary={updateSummary} />
+              summaries={visibleSummaries} role={user.role} onSummary={updateSummary} />
           ) : (
             <section id="overview" className="surface p-6"><h1 className="text-xl font-semibold">Нет загруженных смен</h1><p className="mt-2 text-muted">Добавьте файлы CSV набора данных кейса.</p></section>
           )}
@@ -118,9 +122,10 @@ export function ShiftWorkspace({ shifts, summaries, view }: {
   );
 }
 
-function ShiftView({ investigation, summaries, onSummary }: {
+function ShiftView({ investigation, summaries, role, onSummary }: {
   investigation: ShiftInvestigation;
   summaries: SummaryIndex;
+  role: Role;
   onSummary: (key: string, summary: StopSummary) => void;
 }) {
   const [selection, setSelection] = useState<{ id: string; open: boolean } | null>(null);
@@ -142,7 +147,7 @@ function ShiftView({ investigation, summaries, onSummary }: {
         <DowntimeBreakdown totals={aggregateDowntime(investigation, summaries)} />
       </div>
       {selection?.open && selectedStop && (
-        <StopPanel key={selectedStop.recordId} stop={selectedStop} shift={investigation.shift}
+        <StopPanel key={selectedStop.recordId} stop={selectedStop} shift={investigation.shift} role={role}
           evidenceFingerprint={summaries[keyFor(selectedStop.recordId)]?.fingerprint}
           onClose={() => setSelection({ id: selectedStop.recordId, open: false })}
           onSummary={(summary) => onSummary(keyFor(selectedStop.recordId), summary)} />

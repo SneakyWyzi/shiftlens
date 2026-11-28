@@ -86,7 +86,8 @@ export function createOllamaProvider({
 
 function ollamaUrl(baseUrl: string, path: "chat" | "tags"): URL {
   const url = new URL(baseUrl);
-  if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password || url.search || url.hash) {
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
+    || url.username || url.password || url.search || url.hash) {
     throw new AnalysisError("model_unavailable");
   }
   url.pathname = `${url.pathname.replace(/\/$/, "")}/api/${path}`;

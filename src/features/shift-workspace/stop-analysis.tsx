@@ -15,6 +15,9 @@ const ERROR_TEXT: Record<AnalysisErrorCode, string> = {
   invalid_result: "Модель не вернула корректный результат. Рекомендация отсутствует.",
   evidence_too_large: "Источники превышают допустимый объём для локального анализа. Доступен ручной разбор.",
   internal_error: "Не удалось выполнить анализ. Повторите попытку.",
+  unauthorized: "Сеанс завершён. Войдите повторно.",
+  forbidden: "Недостаточно прав для запроса анализа.",
+  rate_limited: "Достигнут лимит запросов анализа. Повторите попытку позже.",
 };
 
 const STATUS_TEXT: Record<StopAnalysis["status"], string> = {
@@ -28,12 +31,13 @@ type AnalysisState =
   | { phase: "idle" | "loading" }
   | { phase: "error"; error: AnalysisErrorCode };
 
-export function StopAnalysisSection({ locator, stored, disabled, onSnapshot, onUseDraft, onRunning }: {
+export function StopAnalysisSection({ locator, stored, permitted, disabled, onSnapshot, onUseDraft, onRunning }: {
   locator: StopLocator;
   stored: StoredAnalysis | null;
+  permitted: boolean;
   disabled: boolean;
   onSnapshot: (snapshot: StopSnapshot) => void;
-  onUseDraft: (category: DowntimeCategory) => void;
+  onUseDraft?: (category: DowntimeCategory) => void;
   onRunning: (running: boolean) => void;
 }) {
   const [availability, setAvailability] = useState<boolean | null>(null);
@@ -41,6 +45,7 @@ export function StopAnalysisSection({ locator, stored, disabled, onSnapshot, onU
   const active = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    if (!permitted) return;
     const scope = new AbortController();
     async function refreshAvailability() {
       let available = false;
@@ -48,6 +53,10 @@ export function StopAnalysisSection({ locator, stored, disabled, onSnapshot, onU
         const response = await fetch(ENDPOINT, {
           cache: "no-store", signal: AbortSignal.any([scope.signal, AbortSignal.timeout(4000)]),
         });
+        if (response.status === 401 && !scope.signal.aborted) {
+          window.location.replace("/login");
+          return;
+        }
         if (response.ok) available = (await response.json()).available === true;
       } catch {
         // A failed health request is shown as unavailable.
@@ -61,10 +70,10 @@ export function StopAnalysisSection({ locator, stored, disabled, onSnapshot, onU
       active.current?.abort();
       window.clearInterval(timer);
     };
-  }, []);
+  }, [permitted]);
 
   async function startAnalysis() {
-    if (active.current) return;
+    if (!permitted || active.current) return;
     const request = new AbortController();
     const deadline = AbortSignal.timeout(125_000);
     active.current = request;
@@ -77,6 +86,10 @@ export function StopAnalysisSection({ locator, stored, disabled, onSnapshot, onU
         body: JSON.stringify(locator),
         signal: AbortSignal.any([request.signal, deadline]),
       });
+      if (response.status === 401 && !request.signal.aborted) {
+        window.location.replace("/login");
+        return;
+      }
       const result: AnalyzeStopResponse = await response.json();
       if (request.signal.aborted) return;
       if (response.ok && result.ok && result.snapshot) {
@@ -102,11 +115,11 @@ export function StopAnalysisSection({ locator, stored, disabled, onSnapshot, onU
     <section className="stop-analysis" aria-labelledby="analysis-heading">
       <header className="stop-analysis-heading">
         <h3 id="analysis-heading">ИИ-анализ</h3>
-        <p className="model-status" data-model-state={availability === null ? "checking" : availability ? "available" : "unavailable"} role="status">
+        {permitted && <p className="model-status" data-model-state={availability === null ? "checking" : availability ? "available" : "unavailable"} role="status">
           {availability === null ? "Проверка локального ИИ…" : availability ? "Локальный ИИ доступен" : "Локальный ИИ недоступен"}
-        </p>
+        </p>}
       </header>
-      <div className="analysis-action">
+      {permitted && <div className="analysis-action">
         <button type="button" className="analysis-button" disabled={disabled || state.phase === "loading"} onClick={startAnalysis}>
           {stored || state.phase === "error" ? "Повторить анализ" : "Проанализировать остановку"}
         </button>
@@ -114,14 +127,15 @@ export function StopAnalysisSection({ locator, stored, disabled, onSnapshot, onU
           {state.phase === "idle" && !stored && !disabled && "Анализ не запущен"}
           {state.phase === "loading" && "Анализ источников…"}
         </div>
-      </div>
+      </div>}
       {state.phase === "error" && <p className="analysis-error" role="alert">{ERROR_TEXT[state.error]}</p>}
       {stored && <AnalysisResult analysis={stored.analysis} onUseDraft={onUseDraft} />}
+      {!permitted && !stored && <p className="analysis-progress">Сохранённого анализа нет.</p>}
     </section>
   );
 }
 
-function AnalysisResult({ analysis, onUseDraft }: { analysis: StopAnalysis; onUseDraft: (category: DowntimeCategory) => void }) {
+function AnalysisResult({ analysis, onUseDraft }: { analysis: StopAnalysis; onUseDraft?: (category: DowntimeCategory) => void }) {
   const category = analysis.category;
   return (
     <section className="analysis-result" aria-labelledby="recommendation-heading" data-analysis-status={analysis.status}>
@@ -153,7 +167,7 @@ function AnalysisResult({ analysis, onUseDraft }: { analysis: StopAnalysis; onUs
       {analysis.clarificationQuestion && (
         <div className="analysis-question"><h5>Вопрос для уточнения</h5><p>{analysis.clarificationQuestion}</p></div>
       )}
-      {category !== null && (
+      {category !== null && onUseDraft && (
         <button type="button" className="analysis-button analysis-draft-button" onClick={() => onUseDraft(category)}>
           Выбрать в черновик
         </button>

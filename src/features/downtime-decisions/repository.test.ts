@@ -59,6 +59,17 @@ afterEach(() => {
   rmdirSync(directory);
 });
 
+const testActor = { id: "test-supervisor", displayName: "Мастер теста", role: "master" } as const;
+
+function saveDecision(stop: typeof first, fields: DecisionInput) {
+  return repository.saveDecision(stop, fields, testActor);
+}
+
+function testInvestigationHandlers(...args: Parameters<typeof createInvestigationHandlers>) {
+  const handlers = createInvestigationHandlers(...args);
+  return { ...handlers, POST: (request: Request) => handlers.POST(request, testActor) };
+}
+
 function input(stop = first, fields: Partial<DecisionInput> = {}): DecisionInput {
   return {
     ...stop.locator, fingerprint: stop.fingerprint, expectedRevision: 0, category: "breakdown",
@@ -77,16 +88,16 @@ describe("SQLite investigations", () => {
     const initial = repository.snapshot(first);
     expect(initial).toMatchObject({ decision: null, latestAnalysis: null, history: [] });
     const sql = new DatabaseSync(path);
-    expect(sql.prepare("PRAGMA user_version").get()?.user_version).toBe(1);
+    expect(sql.prepare("PRAGMA user_version").get()?.user_version).toBe(2);
     sql.close();
 
     repository.storeAnalysis(first, "mock-test-provider", recommendation);
     const analysis = repository.snapshot(first).latestAnalysis!;
     expect(analysis.analysis).toEqual(recommendation);
-    const saved = repository.saveDecision(first, input(first, { analysisId: analysis.id }));
+    const saved = saveDecision(first, input(first, { analysisId: analysis.id }));
     expect(saved.summary).toMatchObject({ status: "confirmed", category: "breakdown" });
     expect(saved.history[0]).toMatchObject({
-      actorId: "demo-shift-supervisor", actorLabel: "Мастер смены (демо)", analysisId: analysis.id, revision: 1,
+      actorId: testActor.id, actorLabel: testActor.displayName, actorRole: testActor.role, analysisId: analysis.id, revision: 1,
       previousCategory: null, category: "breakdown", type: "confirmed",
     });
     repository.close();
@@ -105,10 +116,10 @@ describe("SQLite investigations", () => {
     const sql = new DatabaseSync(path);
     try {
       sql.exec("CREATE TRIGGER test_block_audit BEFORE INSERT ON decision_events BEGIN SELECT RAISE(ABORT, 'test failure'); END;");
-      expect(() => repository.saveDecision(first, input())).toThrow();
+      expect(() => saveDecision(first, input())).toThrow();
       expect(repository.snapshot(first)).toMatchObject({ decision: null, history: [] });
       sql.exec("DROP TRIGGER test_block_audit");
-      repository.saveDecision(first, input());
+      saveDecision(first, input());
       expect(() => sql.exec("DELETE FROM decision_events")).toThrow();
       expect(() => sql.exec("UPDATE decision_events SET actor_id = 'fake'")).toThrow();
     } finally {
@@ -126,7 +137,7 @@ describe("SQLite investigations", () => {
     expect(response.status).toBe(200);
     const savedAnalysis = repository.snapshot(first).latestAnalysis!;
     expect(savedAnalysis.analysis).toEqual(recommendation);
-    const saved = repository.saveDecision(first, input(first, { analysisId: savedAnalysis.id }));
+    const saved = saveDecision(first, input(first, { analysisId: savedAnalysis.id }));
     repository.storeAnalysis(first, "mock-test-provider", disagreement);
     expect(repository.snapshot(first)).toMatchObject({
       decision: saved.decision, history: saved.history, latestAnalysis: { analysis: disagreement },
@@ -144,13 +155,13 @@ describe("SQLite investigations", () => {
     repository.storeAnalysis(first, "mock-test-provider", recommendation);
     const analysisId = repository.snapshot(first).latestAnalysis!.id;
     const override = input(first, { analysisId, category: "other", explanation: "123456789" });
-    expect(() => repository.saveDecision(first, override)).toThrow("explanation_required");
-    const saved = repository.saveDecision(first, { ...override, explanation: "Проверка показала другую причину." });
+    expect(() => saveDecision(first, override)).toThrow("explanation_required");
+    const saved = saveDecision(first, { ...override, explanation: "Проверка показала другую причину." });
     expect(saved.decision?.category).toBe("other");
 
     const correction = input(first, { analysisId, expectedRevision: 1, explanation: saved.decision!.explanation });
-    expect(() => repository.saveDecision(first, correction)).toThrow("explanation_required");
-    const revised = repository.saveDecision(first, { ...correction, explanation: "Механик подтвердил течь гидролинии." });
+    expect(() => saveDecision(first, correction)).toThrow("explanation_required");
+    const revised = saveDecision(first, { ...correction, explanation: "Механик подтвердил течь гидролинии." });
     expect(revised.summary).toMatchObject({ status: "corrected", category: "breakdown" });
     expect(revised.history[0]).toMatchObject({ previousCategory: "other", revision: 2, type: "revised" });
   });
@@ -160,27 +171,27 @@ describe("SQLite investigations", () => {
     repository.storeAnalysis(first, "mock-test-provider", disagreement);
     const analysisId = repository.snapshot(first).latestAnalysis!.id;
     const submitted = input(first, { analysisId, clarificationAnswer: "Ожидали механика 15 минут." });
-    expect(() => repository.saveDecision(first, submitted)).toThrow("explanation_required");
-    const saved = repository.saveDecision(first, { ...submitted, explanation: "Мастер уточнил ход обслуживания." });
+    expect(() => saveDecision(first, submitted)).toThrow("explanation_required");
+    const saved = saveDecision(first, { ...submitted, explanation: "Мастер уточнил ход обслуживания." });
     expect(saved.decision).toMatchObject({
       clarificationQuestion: disagreement.clarificationQuestion, clarificationAnswer: submitted.clarificationAnswer,
     });
     expect(saved.history[0]).toMatchObject({ clarificationQuestion: disagreement.clarificationQuestion, clarificationAnswer: submitted.clarificationAnswer });
     expect(basic.stops[0].notes).toEqual(originalNotes);
-    expect(() => repository.saveDecision(second, input(second, { clarificationAnswer: "Нет вопроса для этого ответа." }))).toThrow("clarification_not_allowed");
+    expect(() => saveDecision(second, input(second, { clarificationAnswer: "Нет вопроса для этого ответа." }))).toThrow("clarification_not_allowed");
   });
 
   it("rejects stale revisions and deduplicates identical submissions", () => {
     const firstWrite = input();
-    const saved = repository.saveDecision(first, firstWrite);
-    expect(repository.saveDecision(first, firstWrite)).toEqual(saved);
-    expect(repository.saveDecision(first, { ...firstWrite, expectedRevision: 1 })).toEqual(saved);
-    expect(() => repository.saveDecision(first, { ...firstWrite, category: "other" })).toThrow("revision_conflict");
+    const saved = saveDecision(first, firstWrite);
+    expect(saveDecision(first, firstWrite)).toEqual(saved);
+    expect(saveDecision(first, { ...firstWrite, expectedRevision: 1 })).toEqual(saved);
+    expect(() => saveDecision(first, { ...firstWrite, category: "other" })).toThrow("revision_conflict");
     expect(repository.snapshot(first).history).toHaveLength(1);
   });
 
   it("keeps decisions for changed evidence in history and excludes them from the new version", () => {
-    repository.saveDecision(first, input());
+    saveDecision(first, input());
     const original = basic.stops[0];
     const changed = { ...original, notes: original.notes.map((note) => ({ ...note, comment: `${note.comment} Новая запись.` })) };
     const version = canonicalStop(basic.shift, changed);
@@ -188,8 +199,8 @@ describe("SQLite investigations", () => {
     const stale = repository.snapshot(version);
     expect(stale.summary).toMatchObject({ status: "stale", category: null });
     expect(stale.history).toHaveLength(1);
-    expect(() => repository.saveDecision(version, input())).toThrow("source_changed");
-    const newVersion = repository.saveDecision(version, input(version, { category: "other" }));
+    expect(() => saveDecision(version, input())).toThrow("source_changed");
+    const newVersion = saveDecision(version, input(version, { category: "other" }));
     expect(newVersion.history).toHaveLength(2);
     expect(newVersion.decision?.revision).toBe(1);
     expect(repository.snapshot(first).decision?.category).toBe("breakdown");
@@ -198,7 +209,7 @@ describe("SQLite investigations", () => {
 
 describe("investigation API and canonical totals", () => {
   it.each(["machineId", "shiftId", "stopId"] as const)("rejects an unknown %s", async (field) => {
-    const handlers = createInvestigationHandlers(async () => shifts, () => repository);
+    const handlers = testInvestigationHandlers(async () => shifts, () => repository);
     expect((await handlers.POST(api({ ...input(), [field]: "unknown" }))).status).toBe(404);
   });
 
@@ -207,13 +218,13 @@ describe("investigation API and canonical totals", () => {
     { output: 1 }, { oee: 1 }, { rawMessage: "tampered" }, { expectedRevision: -1 }, { expectedRevision: 1.5 },
     { explanation: "a".repeat(1001) }, { clarificationAnswer: "x".repeat(1201) },
   ])("rejects malformed or unauthorized fields %#", async (fields) => {
-    const handlers = createInvestigationHandlers(async () => shifts, () => repository);
+    const handlers = testInvestigationHandlers(async () => shifts, () => repository);
     expect((await handlers.POST(api({ ...input(), ...fields }))).status).toBe(400);
     expect(repository.snapshot(first).decision).toBeNull();
   });
 
   it("rejects unknown or cross-stop analyses, non-STOP IDs, spoofed origins and duplicate query fields", async () => {
-    const handlers = createInvestigationHandlers(async () => shifts, () => repository);
+    const handlers = testInvestigationHandlers(async () => shifts, () => repository);
     repository.storeAnalysis(first, "mock-test-provider", recommendation);
     const analysisId = repository.snapshot(first).latestAnalysis!.id;
     expect((await handlers.POST(api(input(second, { analysisId })))).status).toBe(409);
@@ -232,11 +243,11 @@ describe("investigation API and canonical totals", () => {
     expect(totals()).toMatchObject({ registered: 3000, confirmed: 0, unclassified: 3000 });
     repository.storeAnalysis(first, "mock-test-provider", recommendation);
     expect(totals()).toMatchObject({ unclassified: 3000 });
-    repository.saveDecision(first, input(first, { analysisId: repository.snapshot(first).latestAnalysis!.id }));
+    saveDecision(first, input(first, { analysisId: repository.snapshot(first).latestAnalysis!.id }));
     expect(totals()).toMatchObject({ categories: { breakdown: 1800 }, unclassified: 1200 });
-    repository.saveDecision(second, input(second, { category: "material_wait" }));
+    saveDecision(second, input(second, { category: "material_wait" }));
     expect(totals()).toMatchObject({ categories: { breakdown: 1800, material_wait: 1200 }, unclassified: 0 });
-    repository.saveDecision(first, input(first, {
+    saveDecision(first, input(first, {
       expectedRevision: 1, analysisId: repository.snapshot(first).latestAnalysis!.id,
       category: "changeover", explanation: "Демонстрационная корректировка категории.",
     }));
@@ -247,7 +258,7 @@ describe("investigation API and canonical totals", () => {
     expect(basic.metrics).toEqual(metrics);
     expect(productionFiles.map((file) => readFileSync(file))).toEqual(bytes);
 
-    const handlers = createInvestigationHandlers(async () => shifts, () => repository);
+    const handlers = testInvestigationHandlers(async () => shifts, () => repository);
     const result = await handlers.summary(new Request("http://127.0.0.1/api/investigation-summary?machineId=TPA-01&shiftId=S01"));
     expect(await result.json()).toMatchObject({ ok: true, totals: totals() });
   });
@@ -259,7 +270,7 @@ function locateIncomplete() {
 
 describe("cross-shift downtime journal", () => {
   it("filters, searches, sorts and totals the real STOP events consistently", () => {
-    repository.saveDecision(first, input());
+    saveDecision(first, input());
     const entries = journalEntries(shifts, buildSummaries(shifts, repository.summary));
     expect(new Set(entries.map(({ shift }) => shift.shift_id))).toHaveLength(10);
     expect(entries.every(({ stop }) => stop.state === "STOP")).toBe(true);

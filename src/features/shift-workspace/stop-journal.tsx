@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
+import type { Role } from "../auth/permissions";
 import { CATEGORY_LABELS } from "../downtime-ai/contracts";
 import { STATUS_LABELS } from "../downtime-decisions/contracts";
 import type { StopSummary, SummaryIndex } from "../downtime-decisions/contracts";
@@ -31,10 +32,11 @@ export function readJournalFilters(params: Pick<URLSearchParams, "get">): Journa
   };
 }
 
-export function StopJournal({ shifts, summaries, filters, onFilters, onSummary }: {
+export function StopJournal({ shifts, summaries, filters, role, onFilters, onSummary }: {
   shifts: readonly ShiftInvestigation[];
   summaries: SummaryIndex;
   filters: JournalFilters;
+  role: Role;
   onFilters: (filters: JournalFilters | null) => void;
   onSummary: (entryKey: string, summary: StopSummary) => void;
 }) {
@@ -103,7 +105,7 @@ export function StopJournal({ shifts, summaries, filters, onFilters, onSummary }
             </table>
           </div>}
       </section>
-      {selected && <StopPanel key={selected.key} stop={selected.stop} shift={selected.shift}
+      {selected && <StopPanel key={selected.key} stop={selected.stop} shift={selected.shift} role={role}
         evidenceFingerprint={selected.summary?.fingerprint} onClose={() => setSelectedKey(null)}
         onSummary={(summary) => onSummary(selected.key, summary)} />}
     </>

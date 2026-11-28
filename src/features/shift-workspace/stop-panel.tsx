@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { StopEvidence } from "@/domain/investigation";
 import type { Shift } from "@/domain/types";
+import { can, ROLE_LABELS } from "../auth/permissions";
+import type { Role } from "../auth/permissions";
 import { CATEGORY_LABELS } from "../downtime-ai/contracts";
 import type { DowntimeCategory } from "../downtime-ai/contracts";
 import { explanationRequired, locateStop, meaningfulExplanation } from "../downtime-decisions/contracts";
@@ -21,11 +23,14 @@ const decisionErrors: Record<DecisionErrorCode, string> = {
   explanation_required: "Укажите обоснование выбранной категории.",
   clarification_not_allowed: "Ответ можно сохранить вместе с актуальным вопросом ИИ.",
   internal_error: "Не удалось обратиться к журналу решений. Повторите попытку.",
+  unauthorized: "Сеанс завершён. Войдите повторно.",
+  forbidden: "Недостаточно прав для этого действия.",
 };
 
-export function StopPanel({ stop, shift, evidenceFingerprint, onClose, onSummary }: {
+export function StopPanel({ stop, shift, role, evidenceFingerprint, onClose, onSummary }: {
   stop: StopEvidence;
   shift: Shift;
+  role: Role;
   evidenceFingerprint?: string;
   onClose: () => void;
   onSummary: (summary: StopSummary) => void;
@@ -47,12 +52,13 @@ export function StopPanel({ stop, shift, evidenceFingerprint, onClose, onSummary
   const current = snapshot?.decision ?? null;
   const latest = snapshot?.latestAnalysis ?? null;
   const question = latest?.analysis.clarificationQuestion;
+  const canDecide = can(role, "decide");
   const needsExplanation = draft ? explanationRequired(draft, current, latest?.analysis ?? null) : false;
   const hasChanges = !current || draft !== current.category
     || explanation.trim() !== current.explanation
     || (question && answer.trim() !== current.clarificationAnswer);
   const blocked = feedback?.error && ["source_changed", "invalid_reference", "revision_conflict"].includes(feedback.error);
-  const canSave = snapshot && snapshot.fingerprint === evidenceFingerprint && draft && hasChanges && !saving && !analyzing && !blocked
+  const canSave = canDecide && snapshot && snapshot.fingerprint === evidenceFingerprint && draft && hasChanges && !saving && !analyzing && !blocked
     && (!needsExplanation || (meaningfulExplanation(explanation) && !(current?.category !== draft && current?.explanation === explanation.trim())));
 
   useEffect(() => {
@@ -69,6 +75,10 @@ export function StopPanel({ stop, shift, evidenceFingerprint, onClose, onSummary
     async function load() {
       try {
         const response = await fetch(`${ENDPOINT}?${query}`, { cache: "no-store", signal: scope.signal });
+        if (response.status === 401 && !scope.signal.aborted) {
+          window.location.replace("/login");
+          return;
+        }
         const result: InvestigationResponse = await response.json();
         if (scope.signal.aborted) return;
         if (result.ok) {
@@ -113,6 +123,10 @@ export function StopPanel({ stop, shift, evidenceFingerprint, onClose, onSummary
       const response = await fetch(ENDPOINT, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal,
       });
+      if (response.status === 401 && !signal.aborted) {
+        window.location.replace("/login");
+        return;
+      }
       const result: InvestigationResponse = await response.json();
       if (signal.aborted) return;
       if (result.ok) {
@@ -180,8 +194,8 @@ export function StopPanel({ stop, shift, evidenceFingerprint, onClose, onSummary
         </EvidenceSection>
 
         {snapshot?.summary.status === "stale" && <p className="analysis-error">Источники изменились. Прежнее решение доступно в истории. Для текущих записей требуется новое подтверждение.</p>}
-        <StopAnalysisSection locator={locator} stored={latest} disabled={!snapshot || saving || Boolean(blocked)}
-          onUseDraft={chooseCategory} onRunning={setAnalyzing} onSnapshot={(next) => {
+        <StopAnalysisSection locator={locator} stored={latest} permitted={can(role, "analyze")} disabled={!snapshot || saving || Boolean(blocked)}
+          onUseDraft={canDecide ? chooseCategory : undefined} onRunning={setAnalyzing} onSnapshot={(next) => {
             if (next.fingerprint !== evidenceFingerprint) {
               setFeedback({ error: "source_changed", text: decisionErrors.source_changed });
               return;
@@ -190,7 +204,7 @@ export function StopPanel({ stop, shift, evidenceFingerprint, onClose, onSummary
             setSnapshot(next);
             onSummary(next.summary);
           }} />
-        <fieldset className="category-fieldset" disabled={!snapshot || saving} aria-describedby="category-help">
+        {canDecide ? <fieldset className="category-fieldset" disabled={!snapshot || saving} aria-describedby="category-help">
           <legend>Решение мастера</legend>
           {current && <p className="current-decision">
             <strong>{CATEGORY_LABELS[current.category]}</strong> · версия {current.revision} · <time dateTime={current.updatedAt}>{eventTime(current.updatedAt)}</time>
@@ -215,10 +229,18 @@ export function StopPanel({ stop, shift, evidenceFingerprint, onClose, onSummary
             <textarea maxLength={1000} rows={2} value={explanation} required={needsExplanation} onChange={(event) => setExplanation(event.target.value)} />
           </label>
           <p id="category-help">{needsExplanation ? "Укажите причину, опираясь на источники или уточнение." : "Категория учитывается в итогах после подтверждения."}</p>
-        </fieldset>
+        </fieldset> : <section className="read-only-decision" aria-label="Решение мастера">
+          <h3>Решение мастера</h3>
+          {current ? <>
+            <p><strong>{CATEGORY_LABELS[current.category]}</strong> · версия {current.revision}</p>
+            {current.explanation && <p>{current.explanation}</p>}
+            {current.clarificationAnswer && <p><strong>Ответ мастера:</strong> {current.clarificationAnswer}</p>}
+          </> : <p>Подтверждённого решения нет.</p>}
+          <p className="interval-meta">Только просмотр</p>
+        </section>}
         {snapshot && <DecisionHistory snapshot={snapshot} />}
       </div>
-      <footer className="decision-actions">
+      {(canDecide || !snapshot || feedback) && <footer className="decision-actions">
         {feedback && <p role={feedback.error ? "alert" : "status"} data-error={Boolean(feedback.error)}>{feedback.text}</p>}
         {!snapshot && !feedback && <p role="status">Загрузка решения…</p>}
         <div>
@@ -229,11 +251,11 @@ export function StopPanel({ stop, shift, evidenceFingerprint, onClose, onSummary
               setReload((version) => version + 1);
             }}>Загрузить актуальное</button>
           )}
-          <button type="button" className="decision-submit" disabled={!canSave} onClick={save}>
+          {canDecide && <button type="button" className="decision-submit" disabled={!canSave} onClick={save}>
             {saving ? "Сохранение…" : current ? "Сохранить изменение" : "Подтвердить решение"}
-          </button>
+          </button>}
         </div>
-      </footer>
+      </footer>}
       </div>
     </dialog>
   );
@@ -245,7 +267,7 @@ function eventTime(timestamp: string) {
   return `${auditTime.format(new Date(timestamp))} UTC`;
 }
 
-function DecisionHistory({ snapshot }: { snapshot: StopSnapshot }) {
+export function DecisionHistory({ snapshot }: { snapshot: StopSnapshot }) {
   return (
     <details className="decision-history">
       <summary>История решений ({snapshot.history.length})</summary>
@@ -258,7 +280,8 @@ function DecisionHistory({ snapshot }: { snapshot: StopSnapshot }) {
                 <strong>{event.previousCategory ? `${CATEGORY_LABELS[event.previousCategory]} → ` : ""}{CATEGORY_LABELS[event.category]}</strong>
                 <span>Версия {event.revision}{event.fingerprint !== snapshot.fingerprint ? " · прежние исходные данные" : ""}</span>
               </div>
-              <p className="history-meta"><time dateTime={event.createdAt}>{eventTime(event.createdAt)}</time> · {event.actorLabel}</p>
+              <p className="history-meta"><time dateTime={event.createdAt}>{eventTime(event.createdAt)}</time> · {event.actorLabel}
+                {event.actorRole && ` · ${ROLE_LABELS[event.actorRole]}`}</p>
               {event.explanation && <p>{event.explanation}</p>}
               {event.clarificationQuestion && <p><strong>Вопрос ИИ:</strong> {event.clarificationQuestion}</p>}
               {event.clarificationAnswer && <p><strong>Ответ мастера:</strong> {event.clarificationAnswer}</p>}

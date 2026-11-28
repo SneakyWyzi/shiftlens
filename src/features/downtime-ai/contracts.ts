@@ -18,7 +18,7 @@ export interface StopLocator {
 
 export type AnalysisErrorCode =
   | "invalid_request" | "not_found" | "busy" | "model_unavailable"
-  | "timeout" | "invalid_result" | "evidence_too_large" | "internal_error";
+  | "timeout" | "invalid_result" | "evidence_too_large" | "internal_error" | "unauthorized" | "forbidden" | "rate_limited";
 
 export type AnalyzeStopResponse =
   | { ok: true; analysis: StopAnalysis; snapshot?: StopSnapshot }

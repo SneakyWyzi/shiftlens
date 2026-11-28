@@ -2,6 +2,7 @@ import { Activity, CircleAlert, LoaderCircle } from "lucide-react";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ShiftImportError } from "@/domain/import-shifts";
+import { requireUser } from "../auth/runtime";
 import { loadParticipantShifts } from "@/features/shift-workspace/load-participant-shifts";
 import { buildSummaries } from "../downtime-decisions/projections";
 import { getInvestigationRepository } from "../downtime-decisions/runtime";
@@ -22,6 +23,7 @@ export function WorkspacePage({ view }: { view: "overview" | "journal" }) {
 
 async function ParticipantWorkspace({ view }: { view: "overview" | "journal" }) {
   await connection();
+  const { displayName, role } = await requireUser();
   let shifts;
   let summaries;
   try {
@@ -44,5 +46,5 @@ async function ParticipantWorkspace({ view }: { view: "overview" | "journal" }) 
       </main>
     );
   }
-  return <ShiftWorkspace shifts={shifts} summaries={summaries} view={view} />;
+  return <ShiftWorkspace shifts={shifts} summaries={summaries} view={view} user={{ displayName, role }} />;
 }

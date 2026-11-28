@@ -1,20 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { openDatabase } from "../../lib/database";
+import type { UserIdentity } from "../auth/permissions";
 import { stopAnalysisSchema } from "../downtime-ai/analysis-schema";
 import type { StopAnalysis } from "../downtime-ai/analysis-schema";
 import type { DowntimeCategory } from "../downtime-ai/contracts";
 import type { CanonicalStop } from "./canonical";
 import { classifyStatus, explanationRequired, meaningfulExplanation } from "./contracts";
 import type { AuditEvent, Decision, DecisionErrorCode, DecisionFields, DecisionInput, StoredAnalysis } from "./contracts";
-import { inTransaction, migrate } from "./migrations";
+import { inTransaction } from "./migrations";
 import { decisionSchema } from "./schema";
 
 type SqlRow = Record<string, unknown>;
 const identity = "machine_id = ? AND shift_id = ? AND stop_id = ?";
 const version = `${identity} AND fingerprint = ?`;
-const DEMO_ACTOR = { id: "demo-shift-supervisor", label: "Мастер смены (демо)" };
 
 export class DecisionError extends Error {
   constructor(readonly code: DecisionErrorCode) {
@@ -54,15 +52,7 @@ function sameDecision(current: Decision, fields: DecisionFields) {
 }
 
 export function openInvestigationRepository(path: string) {
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
-  const database = new DatabaseSync(path);
-  try {
-    database.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
-    migrate(database);
-  } catch (error) {
-    database.close();
-    throw error;
-  }
+  const database = openDatabase(path);
 
   const statements = {
     latest: database.prepare(`SELECT * FROM ai_analyses WHERE ${version} ORDER BY rowid DESC LIMIT 1`),
@@ -85,8 +75,8 @@ export function openInvestigationRepository(path: string) {
     `),
     addEvent: database.prepare(`
       INSERT INTO decision_events (id, machine_id, shift_id, stop_id, fingerprint, event_type, previous_category,
-        category, analysis_id, explanation, clarification_question, clarification_answer, actor_id, actor_label, revision, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        category, analysis_id, explanation, clarification_question, clarification_answer, actor_id, actor_label, revision, created_at, actor_role)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `),
   };
 
@@ -115,6 +105,7 @@ export function openInvestigationRepository(path: string) {
       previousCategory: row.previous_category as DowntimeCategory | null,
       actorId: String(row.actor_id),
       actorLabel: String(row.actor_label),
+      actorRole: row.actor_role as AuditEvent["actorRole"],
     }));
     return {
       fingerprint: stop.fingerprint,
@@ -124,7 +115,8 @@ export function openInvestigationRepository(path: string) {
     };
   }
 
-  function saveDecision(stop: CanonicalStop, input: DecisionInput) {
+  function saveDecision(stop: CanonicalStop, input: DecisionInput, actor: UserIdentity) {
+    if (actor.role !== "master") throw new DecisionError("forbidden");
     const parsed = decisionSchema.safeParse(input);
     if (!parsed.success) throw new DecisionError("invalid_request");
     const fields = parsed.data;
@@ -153,7 +145,7 @@ export function openInvestigationRepository(path: string) {
       const decision = [fields.category, fields.analysisId, fields.explanation, question, fields.clarificationAnswer] as const;
       statements.saveDecision.run(...key, ...decision, revision, current?.createdAt ?? now, now);
       statements.addEvent.run(randomUUID(), ...key, current ? "revised" : "confirmed", current?.category ?? null,
-        ...decision, DEMO_ACTOR.id, DEMO_ACTOR.label, revision, now);
+        ...decision, actor.id, actor.displayName, revision, now, actor.role);
       return snapshot(stop);
     });
   }

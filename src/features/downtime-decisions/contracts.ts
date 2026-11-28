@@ -1,5 +1,6 @@
 import type { StopAnalysis } from "../downtime-ai/analysis-schema";
 import type { DowntimeCategory, StopLocator } from "../downtime-ai/contracts";
+import type { Role } from "../auth/permissions";
 
 export const STATUS_LABELS = {
   unreviewed: "Не разобрано",
@@ -40,6 +41,7 @@ export interface AuditEvent extends Omit<Decision, "updatedAt"> {
   previousCategory: DowntimeCategory | null;
   actorId: string;
   actorLabel: string;
+  actorRole: Role | null;
 }
 
 export interface StopSummary {
@@ -64,7 +66,7 @@ export interface DecisionInput extends StopLocator, DecisionFields {
 }
 
 export type DecisionErrorCode = "invalid_request" | "not_found" | "invalid_reference" | "source_changed"
-  | "revision_conflict" | "explanation_required" | "clarification_not_allowed" | "internal_error";
+  | "revision_conflict" | "explanation_required" | "clarification_not_allowed" | "internal_error" | "unauthorized" | "forbidden";
 
 export type InvestigationResponse = { ok: true; snapshot: StopSnapshot } | { ok: false; error: DecisionErrorCode };
 export type SummaryIndex = Record<string, StopSummary>;

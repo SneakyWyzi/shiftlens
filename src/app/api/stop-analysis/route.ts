@@ -1,5 +1,7 @@
 import "server-only";
 
+import { protect } from "@/features/auth/http";
+import { getAuthRepository } from "@/features/auth/runtime";
 import { createStopAnalysisHandlers } from "@/features/downtime-ai/http";
 import { createOllamaProvider, DEFAULT_OLLAMA_MODEL } from "@/features/downtime-ai/ollama";
 import { getInvestigationRepository } from "@/features/downtime-decisions/runtime";
@@ -16,5 +18,5 @@ const handlers = createStopAnalysisHandlers(provider, loadParticipantShifts, (st
   return repository.snapshot(stop);
 });
 
-export const GET = handlers.GET;
-export const POST = handlers.POST;
+export const GET = protect(getAuthRepository, "analyze", handlers.GET);
+export const POST = protect(getAuthRepository, "analyze", (request, user, scope) => handlers.POST(request, user.id, scope.origin));

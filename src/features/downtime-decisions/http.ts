@@ -1,3 +1,5 @@
+import { validJsonWrite } from "../auth/request-policy";
+import type { UserIdentity } from "../auth/permissions";
 import { stopLocatorSchema } from "../downtime-ai/analysis-schema";
 import { readBoundedJson } from "../downtime-ai/bounded-json";
 import { aggregateDowntime } from "./aggregation";
@@ -11,11 +13,11 @@ import { decisionSchema } from "./schema";
 
 const codes: Record<DecisionErrorCode, number> = {
   invalid_request: 400, not_found: 404, invalid_reference: 409, source_changed: 409, revision_conflict: 409,
-  explanation_required: 422, clarification_not_allowed: 422, internal_error: 500,
+  explanation_required: 422, clarification_not_allowed: 422, internal_error: 500, unauthorized: 401, forbidden: 403,
 };
 
 function json(payload: object, status = 200) {
-  return Response.json(payload, { status, headers: { "Cache-Control": "no-store" } });
+  return Response.json(payload, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
 function failure(error: DecisionErrorCode) {
@@ -26,15 +28,6 @@ function query(request: Request) {
   const params = new URL(request.url).searchParams;
   const entries = Object.fromEntries(params);
   return params.size === Object.keys(entries).length ? entries : null;
-}
-
-function validWriteOrigin(request: Request) {
-  const origin = request.headers.get("origin");
-  const url = new URL(request.url);
-  const host = request.headers.get("host") ?? url.host;
-  return request.headers.get("sec-fetch-site") !== "cross-site"
-    && (origin === null || origin === `${url.protocol}//${host}`)
-    && request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "application/json";
 }
 
 export function createInvestigationHandlers(
@@ -55,14 +48,14 @@ export function createInvestigationHandlers(
         return failure("internal_error");
       }
     },
-    async POST(request: Request) {
-      if (!validWriteOrigin(request)) return failure("invalid_request");
+    async POST(request: Request, actor: UserIdentity, expectedOrigin?: string) {
+      if (!validJsonWrite(request, expectedOrigin)) return failure("invalid_request");
       const input = decisionSchema.safeParse(await readBoundedJson(request, 16_384).catch(() => null));
       if (!input.success) return failure("invalid_request");
       try {
         const resolved = resolveStop(await loadShifts(), input.data);
         if (!resolved) return failure("not_found");
-        const snapshot = getRepository().saveDecision(canonicalStop(resolved.shift, resolved.stop), input.data);
+        const snapshot = getRepository().saveDecision(canonicalStop(resolved.shift, resolved.stop), input.data, actor);
         return json({ ok: true, snapshot });
       } catch (error) {
         return failure(error instanceof DecisionError ? error.code : "internal_error");
