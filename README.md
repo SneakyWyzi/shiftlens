@@ -130,6 +130,8 @@ npm.cmd run start
 
 ### Экраны приложения
 
+[Видео на YouTube: как ИИ анализирует причину остановки](https://youtu.be/Ybe7SnuW6eI)
+
 ![Обзор смены S01 с OEE 76% и 50 минутами простоя](docs/images/s01-overview.png)
 
 [Разбор остановки с ответом Qwen](docs/images/ai-investigation.png) · [Аналитика руководителя](docs/images/analytics.png) · [Мониторинг и сверка после перемотки](docs/images/monitoring.png). Снимки сделаны в production-сборке на отдельной БД проверки. На них отражена учебная правка категории мастером.
