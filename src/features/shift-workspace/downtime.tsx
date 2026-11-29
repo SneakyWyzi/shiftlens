@@ -106,6 +106,8 @@ export function EvidenceAvailability({ stop }: { stop: StopEvidence }) {
 }
 
 export function DowntimeBreakdown({ totals }: { totals: ReturnType<typeof aggregateDowntime> }) {
+  // aggregateDowntime sums the durations of registered STOP intervals in states.csv.
+  // The current confirmed SQLite decision assigns the category; each STOP is counted once.
   return (
     <section className="surface breakdown-card" aria-labelledby="breakdown-heading">
       <div className="section-heading"><h2 id="breakdown-heading" className="panel-title">Потери времени</h2></div>

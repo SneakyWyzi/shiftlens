@@ -49,6 +49,7 @@ export function StopJournal({ shifts, summaries, filters, role, onFilters, onSum
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const entries = journalEntries(shifts, summaries);
   const selected = entries.find(({ key }) => key === selectedKey);
+  // The journal total sums the durations of the filtered STOP intervals, regardless of classification.
   const { records, seconds, unconfirmed } = filterJournal(entries, filters);
   const machines = Array.from(new Set(shifts.map(({ shift }) => shift.machine_id))).sort();
   const shiftIds = Array.from(new Set(shifts.filter(({ shift }) => !filters.machine || shift.machine_id === filters.machine)

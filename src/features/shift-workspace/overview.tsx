@@ -5,6 +5,8 @@ import {
 import type { ShiftInvestigation, ShiftMetrics } from "./presentation";
 
 export function ShiftOverview({ shift, metrics }: ShiftInvestigation) {
+  // calculateMetrics uses (RUN + STOP) / planned_seconds for coverage.
+  // A NO_SIGNAL interval is unknown time and never contributes to registered downtime.
   const gap = metrics.noSignalSeconds > 0;
   const observed = metrics.qualityScope === "observed_cycles_only";
 
@@ -43,6 +45,8 @@ export function ShiftOverview({ shift, metrics }: ShiftInvestigation) {
 }
 
 export function ProductionSummary({ metrics }: { metrics: ShiftMetrics }) {
+  // calculateMetrics takes the target from shifts.csv and good = produced - rejected from quality.csv.
+  // Final shortfall is max(0, target - good), available only with whole-shift quality counts.
   const observed = metrics.qualityScope === "observed_cycles_only";
   const fulfillment = !observed && metrics.targetGood > 0 ? metrics.good / metrics.targetGood : null;
 

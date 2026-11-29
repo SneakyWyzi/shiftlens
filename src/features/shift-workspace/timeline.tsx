@@ -22,6 +22,8 @@ const tickClock = new Intl.DateTimeFormat("ru-RU", {
 const tickPositions = Array.from({ length: 9 }, (_, index) => index / 8);
 
 export function Timeline({ investigation, selectedId, onSelect }: TimelineProps) {
+  // buildTimeline provides states.csv intervals and fills uncovered time with NO_SIGNAL.
+  // Lane totals come from calculateMetrics; planned breaks use the planned_breaks.csv schedule.
   const { shift, metrics, timeline } = investigation;
   const [hovered, setHovered] = useState<IntervalTarget | null>(null);
   const [focused, setFocused] = useState<IntervalTarget | null>(null);

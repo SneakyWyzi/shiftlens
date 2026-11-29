@@ -3,6 +3,9 @@ import { countLabel, durationLabel, percentLabel } from "./presentation";
 import type { ShiftMetrics } from "./presentation";
 
 export function OeeCard({ metrics }: { metrics: ShiftMetrics }) {
+  // calculateOeeFactors multiplies availability, performance and quality for OEE.
+  // Availability uses RUN / planned_seconds; performance uses produced × ideal seconds per item / RUN.
+  // Quality is (produced - rejected) / produced from quality.csv, even for observed-only counts.
   const gauges = [
     { label: "OEE", value: metrics.oee, context: "Произведение трёх факторов" },
     { label: "Доступность", value: metrics.availability, context: `${durationLabel(metrics.runSeconds)} из ${durationLabel(metrics.plannedSeconds)}` },

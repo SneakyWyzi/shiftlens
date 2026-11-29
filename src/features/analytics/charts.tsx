@@ -8,6 +8,9 @@ export function signed(value: number) {
 }
 
 export function Waterfall({ loss }: { loss: NonNullable<ReturnType<typeof productionLoss>> }) {
+  // productionLoss divides planned and RUN seconds by ideal seconds per item for the two potentials.
+  // The bars show successive differences between those potentials, total output and good output.
+  // The reference line is the separate good-output target from shifts.csv.
   const points = [0, loss.theoretical, loss.running, loss.produced, loss.good];
   const bars = [
     { label: "Теоретический выпуск", shortLabel: "Потенциал", start: 0, end: loss.theoretical },
@@ -54,6 +57,7 @@ export function Waterfall({ loss }: { loss: NonNullable<ReturnType<typeof produc
 }
 
 export function OeeTrend({ rows }: { rows: ReturnType<typeof compareShifts> }) {
+  // compareShifts uses the domain OEE for each shift. A missing value is a gap in the series.
   const machines = [...new Set(rows.map(({ shift }) => shift.machine_id))];
   const maximum = Math.max(1, ...rows.map(({ oee }) => oee ?? 0));
   return <div className="trend-grid">{machines.map((machine) => {
@@ -72,6 +76,7 @@ export function OeeTrend({ rows }: { rows: ReturnType<typeof compareShifts> }) {
 }
 
 export function ParetoChart({ rows, categoryLink }: { rows: ReturnType<typeof downtimePareto>["rows"]; categoryLink: (category: string) => string }) {
+  // downtimePareto calculates cumulative share within confirmed downtime. Coverage uses all STOP time.
   const max = rows[0].seconds;
   return <figure className="pareto-chart">
     <div className="analytics-chart-key"><span>Длительность</span><span>Накопленная доля</span></div>

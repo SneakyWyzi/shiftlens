@@ -105,6 +105,8 @@ export function MonitoringWorkspace({ user }: { user: Pick<UserIdentity, "displa
 }
 
 function ReplayMetrics({ projection, completed }: { projection: Projection | null; completed: boolean }) {
+  // The server projection sums CYCLE_COMPLETED output and elapsed RUN/STOP intervals.
+  // QUALITY_RECORDED supplies produced and rejected counts at shift end to derive good output and OEE.
   return (
     <section className="surface replay-metrics" aria-labelledby="replay-metrics-heading">
       <div className="section-heading">
@@ -127,6 +129,7 @@ function ReplayMetrics({ projection, completed }: { projection: Projection | nul
 }
 
 function ReplayReconciliation({ reconciliation }: { reconciliation: Reconciliation }) {
+  // reconcileReplay compares the event-derived totals and STOP boundaries with investigateShift.
   return (
     <section className="surface replay-reconciliation" aria-labelledby="replay-reconcile-heading">
       <div className="section-heading">

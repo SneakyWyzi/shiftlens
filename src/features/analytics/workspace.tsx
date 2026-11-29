@@ -57,6 +57,8 @@ function Filters({ filters, all, selected }: { filters: AnalyticsFilters; all: r
 
 function SelectedShift({ entry }: { entry: ShiftInvestigation }) {
   const { shift, metrics } = entry;
+  // productionLoss requires continuous signals and whole-shift OTK counts. With partial data,
+  // the coverage panel still shows recorded RUN, STOP and observed quality from calculateMetrics.
   const loss = productionLoss(metrics);
   const limits = dataLimitations(metrics);
   const available = wholeShift(metrics);
@@ -100,6 +102,8 @@ export function AnalyticsWorkspace({ data, filters }: { data: NonNullable<Awaite
   const { all, shifts, selected, summaries } = data;
   const rows = compareShifts(shifts);
   const machines = compareMachines(shifts);
+  // planTotals divides summed good output by summed targets for eligible shifts.
+  // Pareto also includes known STOP time in incomplete shifts, using confirmed SQLite categories.
   const plan = planTotals(shifts);
   const pareto = downtimePareto(shifts, summaries);
   const investigations = investigationCounts(shifts, summaries);
