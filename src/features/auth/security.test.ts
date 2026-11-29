@@ -155,6 +155,35 @@ describe("credentials and sessions", () => {
     expect(result.headers.get("Set-Cookie")).toMatch(/^__Host-shiftlens_session=.*; Path=\/; HttpOnly; SameSite=Strict; Expires=.*; Secure$/);
   });
 
+  it("requires the configured tunnel proof as well as the public host and HTTPS", () => {
+    const token = randomBytes(32).toString("hex");
+    const env = { SHIFTLENS_HTTPS_ORIGIN: "https://shiftlens.example", SHIFTLENS_HTTPS_INGRESS_TOKEN: token };
+    const headers = new Headers({ Host: "shiftlens.example", "X-Forwarded-Proto": "https" });
+    expect(accessScope(headers, env)).toBeNull();
+    headers.set("X-ShiftLens-Ingress", "0".repeat(64));
+    expect(accessScope(headers, env)).toBeNull();
+    headers.set("X-ShiftLens-Ingress", `${token}, ${token}`);
+    expect(accessScope(headers, env)).toBeNull();
+    headers.set("X-ShiftLens-Ingress", token);
+    expect(accessScope(headers, env)).toEqual({ origin: "https://shiftlens.example", secure: true });
+    headers.set("X-Forwarded-Proto", "https, https");
+    expect(accessScope(headers, env)?.secure).toBe(true);
+    headers.set("X-Forwarded-Proto", "http, https");
+    expect(accessScope(headers, env)).toBeNull();
+    headers.set("X-Forwarded-Proto", "https");
+    headers.set("Host", "other.example");
+    expect(accessScope(headers, env)).toBeNull();
+  });
+
+  it("fails closed on malformed or incomplete ingress configuration", () => {
+    const headers = new Headers({ Host: "127.0.0.1:3000" });
+    expect(accessScope(headers, { SHIFTLENS_HTTP_DEMO: "1", SHIFTLENS_HTTPS_INGRESS_TOKEN: "" })).toBeNull();
+    headers.set("Host", "shiftlens.example");
+    headers.set("X-Forwarded-Proto", "https");
+    headers.set("X-ShiftLens-Ingress", "a".repeat(64));
+    expect(accessScope(headers, { SHIFTLENS_HTTPS_ORIGIN: "https://shiftlens.example", SHIFTLENS_HTTPS_INGRESS_TOKEN: "" })).toBeNull();
+  });
+
   it("invalidates sessions after reset and protects the last enabled admin", async () => {
     const admin = (await auth.authenticateAdministrator("operator-admin", password))!;
     expect(() => auth.disableUser(admin, "operator-admin")).toThrow();
