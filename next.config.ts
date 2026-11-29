@@ -4,6 +4,7 @@ const nextConfig: NextConfig = {
   agentRules: false,
   cacheComponents: true,
   partialPrefetching: true,
+  outputFileTracingRoot: process.cwd(),
   async headers() {
     const development = process.env.NODE_ENV === "development";
     return [{
@@ -23,6 +24,7 @@ const nextConfig: NextConfig = {
     }];
   },
   turbopack: {
+    root: process.cwd(),
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],

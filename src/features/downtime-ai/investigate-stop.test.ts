@@ -124,6 +124,25 @@ describe("validated analysis with mocked model responses", () => {
 describe("Ollama transport and isolation, using mocked fetch", () => {
   const completion: AnalysisCompletion = { system: "Правила анализа", evidenceJson: "{}", schema: { type: "object" } };
 
+  it("does not contact Ollama when manual-only mode is enabled", async () => {
+    const request = vi.fn<typeof fetch>();
+    const provider = createOllamaProvider({ disabled: true, request });
+    await expect(provider.isAvailable()).resolves.toBe(false);
+    await expect(provider.complete(completion)).rejects.toMatchObject({ code: "model_unavailable" });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("uses the configured model for availability and inference", async () => {
+    const model = "qwen3.5:4b";
+    const request = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ models: [{ name: model }] }))
+      .mockResolvedValueOnce(Response.json({ done: true, done_reason: "stop", message: { role: "assistant", content: "{}" } }));
+    const provider = createOllamaProvider({ model, request });
+    await expect(provider.isAvailable()).resolves.toBe(true);
+    await provider.complete(completion);
+    expect(JSON.parse(String(request.mock.calls[1][1]?.body)).model).toBe(model);
+  });
+
   it("does not treat a reachable daemon with a different installed model as available", async () => {
     const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ models: [{ name: "other:latest" }] }));
     await expect(createOllamaProvider({ request }).isAvailable()).resolves.toBe(false);

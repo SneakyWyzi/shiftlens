@@ -2,7 +2,7 @@
 
 ## Scope and architecture
 
-- Build a Russian-language workspace for investigating why an injection moulding machine missed its shift target. The participant case and data are authoritative. The defense is online. No physical equipment, OPC UA, hardware or ERP integrations are in scope.
+- Build a Russian-language workspace for investigating why an injection moulding machine missed its shift target. The participant case and data are authoritative. Judges evaluate independently from the repository. No physical equipment, OPC UA, hardware or ERP integrations are in scope.
 - Next.js App Router serves pages and APIs. `src/domain/` owns CSV validation and calculation rules. `src/features/` holds workspaces, auth, decisions, local Ollama, monitoring and analytics. The server reads CSV and SQLite and calls Ollama. Browser components render, filter and interact with results.
 - Persist accounts, sessions, validated AI results, human decisions and audit events in `node:sqlite` via parameterized SQL and versioned migrations. Historical facts stay in CSV. The current importer reads fixed filesystem bundles. S01 replay state is process-local and separate from historical data.
 

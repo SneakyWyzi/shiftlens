@@ -22,15 +22,17 @@ const chatSchema = z.object({
 interface OllamaOptions {
   baseUrl?: string;
   model?: string;
+  disabled?: boolean;
   timeoutMs?: number;
   request?: typeof fetch;
 }
 
 export function createOllamaProvider({
-  baseUrl = DEFAULT_OLLAMA_BASE_URL, model = DEFAULT_OLLAMA_MODEL, timeoutMs = CHAT_TIMEOUT_MS, request = fetch,
+  baseUrl = DEFAULT_OLLAMA_BASE_URL, model = DEFAULT_OLLAMA_MODEL, disabled = false, timeoutMs = CHAT_TIMEOUT_MS, request = fetch,
 }: OllamaOptions = {}): AnalysisProvider {
   return {
     async isAvailable() {
+      if (disabled) return false;
       try {
         const response = await request(ollamaUrl(baseUrl, "tags"), {
           signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS), cache: "no-store", redirect: "error",
@@ -47,6 +49,7 @@ export function createOllamaProvider({
       }
     },
     async complete(input: AnalysisCompletion, signal?: AbortSignal) {
+      if (disabled) throw new AnalysisError("model_unavailable");
       const deadline = AbortSignal.timeout(timeoutMs);
       const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
       try {

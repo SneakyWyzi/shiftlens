@@ -11,6 +11,7 @@ const model = process.env.OLLAMA_MODEL?.trim() || DEFAULT_OLLAMA_MODEL;
 const provider = createOllamaProvider({
   baseUrl: process.env.OLLAMA_BASE_URL,
   model,
+  disabled: process.env.SHIFTLENS_AI_DISABLED === "1",
 });
 const handlers = createStopAnalysisHandlers(provider, loadParticipantShifts, (stop, analysis) => {
   const repository = getInvestigationRepository();
