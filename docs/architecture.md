@@ -5,6 +5,7 @@ Next.js обслуживает страницы и API в одном прило�
 ```mermaid
 flowchart LR
     Browser["Браузер · React"]
+    Tunnel["ngrok · транспорт удалённого показа"]
     subgraph Server["Next.js · Node.js 24"]
         Gateway["proxy.ts и проверка сессии"]
         Pages["Серверные страницы"]
@@ -19,9 +20,11 @@ flowchart LR
     Files["Исходные CSV"]
     DB[("SQLite")]
     Ollama["Ollama · Qwen3.5:9b"]
-    Browser -->|страницы и HTTP-запросы| Gateway
+    Browser <-->|HTTPS · страницы, API и SSE| Tunnel
+    Tunnel <-->|loopback HTTP| Gateway
+    Browser <-->|локальный показ| Gateway
     Gateway --> Pages
-    Gateway --> API
+    Gateway <--> API
     Pages --> Loader
     Pages --> Repo
     Pages --> Analytics
@@ -35,10 +38,12 @@ flowchart LR
     Analytics --> Repo
     Replay --> Loader
     Replay --> Domain
-    Replay -->|снимки SSE через API| Browser
+    Replay -->|снимки для SSE| API
     Repo --> DB
     Provider -->|локальный HTTP| Ollama
 ```
+
+Туннель передаёт запросы к production-серверу на хосте показа. База SQLite, исходные CSV, доменные расчёты и Ollama работают на этом хосте. Локальная установка обращается к приложению напрямую. [Режим удалённого показа](remote-jury.md)
 
 ## Границы модулей
 
