@@ -64,9 +64,18 @@ function SelectedShift({ entry }: { entry: ShiftInvestigation }) {
   const difference = metrics.planDifference;
   const shortfall = difference === null ? null : -difference;
   const detail = `${shift.shift_id} · ${shift.machine_id} · ${sourceDate(shift.start)}`;
+  const reportLink = (format: "csv" | "json") => analyticsLink("/api/shift-report", { machineId: shift.machine_id, shiftId: shift.shift_id, format });
   return <section className="analytics-block" aria-labelledby="selected-shift-title">
     <div className="analytics-section-heading"><div><h2 id="selected-shift-title" className="panel-title">Разбор смены <span className="technical">{detail}</span></h2></div>
-      <a href={analyticsLink("/", { machine: shift.machine_id, shift: shift.shift_id })}>Открыть обзор смены</a></div>
+      <div className="analytics-shift-actions">
+        <a href={analyticsLink("/", { machine: shift.machine_id, shift: shift.shift_id })}>Открыть обзор смены</a>
+        <span className="analytics-export" role="group" aria-label="Экспорт отчёта о выбранной смене">
+          <span>Экспорт</span>
+          <a href={reportLink("csv")} download aria-label="Скачать отчёт в CSV">CSV</a>
+          <a href={reportLink("json")} download aria-label="Скачать отчёт в JSON">JSON</a>
+        </span>
+      </div>
+    </div>
     <div className="surface"><Stats items={[
       ["План, шт.", countLabel(metrics.targetGood)],
       [difference !== null ? "Годный выпуск, шт." : "Учтённый годный выпуск, шт.", countLabel(metrics.good)],

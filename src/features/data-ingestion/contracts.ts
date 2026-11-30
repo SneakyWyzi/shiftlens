@@ -26,6 +26,13 @@ export interface ImportShift extends ShiftKey {
   end: SourceTime;
 }
 
+export interface ImportedShiftProvenance {
+  packageId: string;
+  contentHash: string;
+  packageSchemaVersion: number;
+  activatedAt: string;
+}
+
 export interface PreviewShift extends ImportShift {
   oee: number | null;
   availability: number | null;

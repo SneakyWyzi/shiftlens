@@ -4,7 +4,7 @@ import type { ShiftCsvFile } from "@/domain/csv-contract";
 import { openDatabase } from "../../lib/database";
 import { inTransaction } from "../downtime-decisions/migrations";
 import { IMPORT_LIMITS } from "./contracts";
-import type { ImportHistory, ImportPreview } from "./contracts";
+import type { ImportedShiftProvenance, ImportHistory, ImportPreview } from "./contracts";
 import { digest, ImportFault, validatePackage } from "./package";
 import type { ValidatedPackage } from "./package";
 
@@ -24,6 +24,11 @@ export function openImportRepository(path: string, clock = Date.now) {
   const activeByHash = db.prepare("SELECT id FROM import_packages WHERE content_hash = ? AND activated_at IS NOT NULL");
   const activePackages = db.prepare("SELECT * FROM import_packages WHERE activated_at IS NOT NULL ORDER BY activated_at DESC, id");
   const activeShift = db.prepare("SELECT 1 FROM imported_shifts WHERE machine_id = ? AND shift_id = ?");
+  const activeShiftSource = db.prepare(`
+    SELECT p.id, p.content_hash, p.schema_version, p.activated_at
+    FROM imported_shifts AS s JOIN import_packages AS p ON p.id = s.package_id
+    WHERE s.machine_id = ? AND s.shift_id = ? AND p.activated_at IS NOT NULL
+  `);
   const filesFor = db.prepare("SELECT filename, byte_count, row_count FROM import_files WHERE package_id = ? ORDER BY filename");
   const originalsFor = db.prepare("SELECT filename, byte_count, row_count, content, sha256 FROM import_files WHERE package_id = ?");
   const shiftsFor = db.prepare("SELECT machine_id, shift_id, start_at, end_at, product FROM imported_shifts WHERE package_id = ? ORDER BY start_at, machine_id, shift_id");
@@ -162,7 +167,18 @@ export function openImportRepository(path: string, clock = Date.now) {
     });
   }
 
-  return { stage, activate, history, historical, close: () => db.close() };
+  function shiftProvenance({ machine_id, shift_id }: ShiftKey): ImportedShiftProvenance | null {
+    const row = activeShiftSource.get(machine_id, shift_id) as
+      Pick<PackageRow, "id" | "content_hash" | "schema_version"> & { activated_at: number } | undefined;
+    return row ? {
+      packageId: row.id,
+      contentHash: row.content_hash,
+      packageSchemaVersion: row.schema_version,
+      activatedAt: new Date(row.activated_at).toISOString(),
+    } : null;
+  }
+
+  return { stage, activate, history, historical, shiftProvenance, close: () => db.close() };
 }
 
 export function mergeHistoricalShifts<T extends { shift: Shift }>(participant: readonly T[], imported: readonly T[]) {

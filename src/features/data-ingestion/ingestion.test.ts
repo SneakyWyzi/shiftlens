@@ -138,6 +138,7 @@ describe("persistent registry", () => {
     const preview = stage(validatePackage(entries(combined)));
     expect(registry.historical()).toEqual([]);
     expect(registry.history()).toEqual([]);
+    expect(registry.shiftProvenance({ machine_id: "TST-TPA-11", shift_id: "QA-001" })).toBeNull();
     const result = apply(preview);
     expect(apply(preview)).toEqual({ packageId: result.packageId, alreadyActive: true });
     expect(stage(validatePackage(entries(combined)))).toMatchObject({ previewId: null, existingId: result.packageId });
@@ -147,6 +148,10 @@ describe("persistent registry", () => {
       expect(reopened.history()).toHaveLength(1);
       expect(reopened.history()[0]).toMatchObject({ id: result.packageId, author: "Мастер проверки", source, outcome: "valid", contentHash: preview.contentHash, schemaVersion: 1 });
       expect(reopened.history()[0].files).toHaveLength(7);
+      expect(reopened.shiftProvenance({ machine_id: "TST-TPA-11", shift_id: "QA-002" })).toEqual({
+        packageId: result.packageId, contentHash: preview.contentHash, packageSchemaVersion: 1, activatedAt: new Date(now).toISOString(),
+      });
+      expect(reopened.shiftProvenance({ machine_id: "OTHER-TPA", shift_id: "QA-002" })).toBeNull();
     } finally { reopened.close(); }
     const sql = openDatabase(path);
     try {
