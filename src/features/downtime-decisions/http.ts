@@ -43,7 +43,7 @@ export function createInvestigationHandlers(
         const resolved = resolveStop(await loadShifts(), input.data);
         if (!resolved) return failure("not_found");
         const snapshot = getRepository().snapshot(canonicalStop(resolved.shift, resolved.stop));
-        return json({ ok: true, snapshot });
+        return json({ ok: true, snapshot, evidence: { messages: resolved.stop.messages, notes: resolved.stop.notes } });
       } catch {
         return failure("internal_error");
       }
@@ -69,7 +69,7 @@ export function createInvestigationHandlers(
           && shift.shift_id === input.data.shiftId);
         if (!shift) return failure("not_found");
         const repository = getRepository();
-        const summaries = buildSummaries([shift], repository.summary);
+        const summaries = buildSummaries([shift], repository.summaries);
         return json({ ok: true, totals: aggregateDowntime(shift, summaries), summaries });
       } catch {
         return failure("internal_error");

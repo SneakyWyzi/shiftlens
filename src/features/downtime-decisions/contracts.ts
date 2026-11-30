@@ -1,3 +1,4 @@
+import type { StopEvidence } from "@/domain/investigation";
 import type { StopAnalysis } from "../downtime-ai/analysis-schema";
 import type { DowntimeCategory, StopLocator } from "../downtime-ai/contracts";
 import type { Role } from "../auth/permissions";
@@ -71,6 +72,9 @@ export type DecisionErrorCode = "invalid_request" | "not_found" | "invalid_refer
   | "revision_conflict" | "explanation_required" | "clarification_not_allowed" | "internal_error" | "unauthorized" | "forbidden";
 
 export type InvestigationResponse = { ok: true; snapshot: StopSnapshot } | { ok: false; error: DecisionErrorCode };
+export type InvestigationEvidence = Pick<StopEvidence, "messages" | "notes">;
+export type InvestigationReadResponse = (Extract<InvestigationResponse, { ok: true }> & { evidence: InvestigationEvidence })
+  | Extract<InvestigationResponse, { ok: false }>;
 export type SummaryIndex = Record<string, StopSummary>;
 
 export const ISSUE_LABELS = {
@@ -98,7 +102,7 @@ export function locateStop(shift: { machine_id: string; shift_id: string }, stop
   return { machineId: shift.machine_id, shiftId: shift.shift_id, stopId };
 }
 
-export function classifyStatus(fingerprint: string, decision: Decision | null, latest: StopAnalysis | null, stale: boolean): StopSummary {
+export function classifyStatus(fingerprint: string, decision: Pick<Decision, "category" | "revision"> | null, latest: StopAnalysis | null, stale: boolean): StopSummary {
   const status = decision ? (decision.revision > 1 ? "corrected" : "confirmed")
     : stale ? "stale" : latest ? (latest.status === "consistent" ? "ai_recommended" : "needs_clarification") : "unreviewed";
   return { fingerprint, status, category: decision?.category ?? null, suggestedCategory: latest?.category ?? null,

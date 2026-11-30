@@ -50,7 +50,7 @@ export function planTotals(shifts: readonly ShiftInvestigation[]) {
   let target = 0;
   let eligible = 0;
   for (const { metrics } of shifts) {
-    if (!wholeShift(metrics)) continue;
+    if (metrics.planDifference === null) continue;
     good += metrics.good;
     target += metrics.targetGood;
     eligible++;
@@ -61,14 +61,14 @@ export function planTotals(shifts: readonly ShiftInvestigation[]) {
 export function compareShifts(shifts: readonly ShiftInvestigation[]) {
   return shifts.map(({ shift, metrics }) => ({
     shift,
-    oee: wholeShift(metrics) ? metrics.oee : null,
-    availability: metrics.noSignalSeconds === 0 ? metrics.availability : null,
-    performance: wholeShift(metrics) ? metrics.performance : null,
+    oee: metrics.oee,
+    availability: metrics.availability,
+    performance: metrics.performance,
     quality: metrics.quality,
     qualityScope: metrics.qualityScope,
-    plan: wholeShift(metrics) ? {
-      good: metrics.good, target: metrics.targetGood, fulfillment: ratio(metrics.good, metrics.targetGood),
-      difference: metrics.good - metrics.targetGood,
+    plan: metrics.planDifference !== null ? {
+      good: metrics.good, target: metrics.targetGood, fulfillment: metrics.planFulfillment,
+      difference: metrics.planDifference,
     } : null,
     limitations: dataLimitations(metrics),
   }));

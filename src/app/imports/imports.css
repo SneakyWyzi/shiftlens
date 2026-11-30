@@ -1,0 +1,42 @@
+.import-workspace { display: grid; gap: 16px; width: 100%; max-width: 1040px; margin-inline: auto; min-width: 0; }
+.import-workspace > header h1 { margin: 0; font-size: 1.5rem; font-weight: 600; }
+.import-workspace > header p, .import-muted { color: var(--color-muted); }
+.import-workspace > header p { margin-top: 4px; }
+.import-panel { display: grid; gap: 12px; min-width: 0; padding: 16px; }
+.import-form > button, .import-confirm > button { justify-self: start; display: inline-flex; align-items: center; gap: 8px; }
+.import-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.import-fields label { display: grid; gap: 5px; min-width: 0; font-weight: 500; }
+.import-fields input { width: 100%; min-width: 0; padding: 7px 8px; border: 1px solid var(--line); border-radius: 4px; font-weight: 400; }
+.import-fields input::file-selector-button { margin-right: 8px; color: var(--color-accent); cursor: pointer; }
+.import-checklist { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 4px 16px; }
+.import-checklist li, .import-files-meta li, .import-registered-shifts li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line-soft); overflow-wrap: anywhere; }
+.import-checklist span { display: inline-flex; align-items: center; gap: 4px; color: var(--color-muted); }
+.import-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.import-summary > div { border-left: 2px solid var(--line); padding-inline: 8px; }
+.import-summary dt { font-size: .78rem; color: var(--color-muted); }
+.import-summary dd { font-size: 1.2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.import-table-scroll { overflow-x: auto; }
+.import-table { border-collapse: collapse; width: 100%; min-width: 740px; text-align: left; font-size: .8rem; }
+.import-table th, .import-table td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.import-table td small { display: block; color: var(--color-muted); }
+.import-table thead { background: var(--wash); }
+.import-panel p, .import-panel summary { overflow-wrap: anywhere; }
+.import-workspace summary { color: var(--color-accent); cursor: pointer; }
+.import-notice { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--color-accent); background: var(--surface); overflow-wrap: anywhere; }
+.import-notice ul { padding-inline-start: 18px; list-style: disc; }
+.import-notice:has(h3) { border-left-color: var(--color-warning); }
+.import-notice h3 { font-weight: 600; }
+.import-error { display: flex; align-items: flex-start; border-left-color: var(--color-loss); }
+.import-error svg { flex: none; margin-top: 3px; }
+.import-hash { overflow-wrap: anywhere; color: var(--color-muted); font-size: .76rem; }
+.import-confirm label, .import-history > li > details > summary { padding: 6px 0; }
+.import-history > li + li { border-top: 1px solid var(--line); }
+.import-registered-shifts a { color: var(--color-accent); text-decoration: underline; }
+.import-files-meta, .import-registered-shifts { max-width: 760px; margin-block: 5px; }
+.import-workspace :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+@media (max-width: 700px) {
+  .import-fields { grid-template-columns: 1fr; }
+  .import-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .import-registered-shifts li { display: grid; }
+}

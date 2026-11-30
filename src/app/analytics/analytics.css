@@ -9,6 +9,8 @@
 .analytics-section-heading span { color: var(--color-muted); font-size: .8125rem; }
 .analytics-section-heading .technical { display: inline-block; margin-left: 5px; font-size: .75rem; }
 .analytics-section-heading a { font-size: .8125rem; }
+.analytics-shift-actions, .analytics-export { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.analytics-export { border-inline-start: 1px solid var(--line); padding-inline-start: 10px; }
 .analytics-scope { padding-top: 4px; }
 .analytics-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; }
 .analytics-grid.analytics-balance { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); align-items: stretch; }

@@ -4,7 +4,7 @@ import {
 } from "./presentation";
 import type { ShiftInvestigation, ShiftMetrics } from "./presentation";
 
-export function ShiftOverview({ shift, metrics }: ShiftInvestigation) {
+export function ShiftOverview({ shift, metrics }: Pick<ShiftInvestigation, "shift" | "metrics">) {
   // calculateMetrics uses (RUN + STOP) / planned_seconds for coverage.
   // A NO_SIGNAL interval is unknown time and never contributes to registered downtime.
   const gap = metrics.noSignalSeconds > 0;
@@ -48,11 +48,14 @@ export function ProductionSummary({ metrics }: { metrics: ShiftMetrics }) {
   // calculateMetrics takes the target from shifts.csv and good = produced - rejected from quality.csv.
   // Final shortfall is max(0, target - good), available only with whole-shift quality counts.
   const observed = metrics.qualityScope === "observed_cycles_only";
-  const fulfillment = !observed && metrics.targetGood > 0 ? metrics.good / metrics.targetGood : null;
+  const fulfillment = metrics.planFulfillment;
 
   return (
     <section className="surface production-summary" aria-labelledby="production-heading">
-      <div className="section-heading"><h2 id="production-heading" className="panel-title">Выполнение плана</h2></div>
+      <div className="section-heading">
+        <h2 id="production-heading" className="panel-title">Выполнение плана</h2>
+        {metrics.stopSeconds > 0 && <a className="overview-stop-link" href="#stop-log">К остановкам</a>}
+      </div>
       <dl className="production-counts">
         <div>
           <dt>{observed ? "Зарегистрированный годный выпуск" : "Фактический годный выпуск"}</dt>

@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    env:
+      CI: 'true'
+      TZ: UTC
+      NEXT_TELEMETRY_DISABLED: '1'
+      SHIFTLENS_AI_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Select an isolated database
+        shell: pwsh
+        run: |
+          "SHIFTLENS_DB_PATH=$(Join-Path $env:RUNNER_TEMP 'shiftlens-ci.sqlite')" >> $env:GITHUB_ENV
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Exercise the Windows supervisor against isolated processes
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-supervisor.ps1
+      - name: Check competition data is unchanged
+        run: node scripts/check-canonical-data.mjs

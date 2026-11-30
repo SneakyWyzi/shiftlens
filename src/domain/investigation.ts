@@ -73,6 +73,7 @@ function calculateMetrics({ shift, plannedBreaks, quality }: ShiftDataset, timel
   const good = produced - rejected;
   const completeSignal = byStateMs.NO_SIGNAL === 0;
   const wholeShiftCounts = qualityScope === "whole_shift";
+  const planDifference = wholeShiftCounts ? good - shift.target_good : null;
 
   const factors = calculateOeeFactors({
     runSeconds, plannedSeconds, completeSignal, idealSecondsPerItem,
@@ -96,7 +97,9 @@ function calculateMetrics({ shift, plannedBreaks, quality }: ShiftDataset, timel
     produced,
     rejected,
     good,
-    shortfall: wholeShiftCounts ? Math.max(0, shift.target_good - good) : null,
+    planDifference,
+    planFulfillment: wholeShiftCounts ? ratio(good, shift.target_good) : null,
+    shortfall: planDifference === null ? null : Math.max(0, -planDifference),
     qualityScope,
     ...factors,
   };

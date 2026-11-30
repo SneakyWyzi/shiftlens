@@ -1,8 +1,18 @@
-import type { investigateShift } from "@/domain/investigation";
+import type { investigateShift, StopEvidence } from "@/domain/investigation";
 import type { Interval, MachineState, Shift, SourceTime } from "@/domain/types";
 
 export type ShiftInvestigation = ReturnType<typeof investigateShift> & { readonly shift: Shift };
 export type ShiftMetrics = ShiftInvestigation["metrics"];
+export type StopListItem = Omit<StopEvidence, "messages" | "notes"> & {
+  firstMessage: string | null;
+  messageCount: number;
+  noteCount: number;
+};
+export type ShiftViewData = Omit<ShiftInvestigation, "stops"> & { stops: StopListItem[] };
+
+export function stopListItem({ messages, notes, ...interval }: StopEvidence): StopListItem {
+  return { ...interval, firstMessage: messages[0]?.message ?? null, messageCount: messages.length, noteCount: notes.length };
+}
 
 export const STATE_LABELS: Record<MachineState, string> = {
   RUN: "Работа",

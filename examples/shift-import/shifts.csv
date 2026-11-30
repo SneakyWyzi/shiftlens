@@ -1,0 +1,2 @@
+﻿machine_id,shift_id,product,start,end,planned_seconds,ideal_cycle_s,active_cavities,target_good
+DEMO-TPA-15,DEMO-S15-01,Корпус учебной партии,2026-11-15T09:00:00+05:00,2026-11-15T10:00:00+05:00,3000,27,2,180

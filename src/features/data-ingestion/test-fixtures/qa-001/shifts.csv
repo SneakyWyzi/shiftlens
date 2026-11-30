@@ -1,0 +1,2 @@
+﻿machine_id,shift_id,product,start,end,planned_seconds,ideal_cycle_s,active_cavities,target_good
+TST-TPA-11,QA-001,Учебный корпус,2027-01-10T08:00:00+05:00,2027-01-10T08:15:00+05:00,840,60,2,26

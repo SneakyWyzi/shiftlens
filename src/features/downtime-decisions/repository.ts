@@ -5,10 +5,11 @@ import { stopAnalysisSchema } from "../downtime-ai/analysis-schema";
 import type { StopAnalysis } from "../downtime-ai/analysis-schema";
 import type { DowntimeCategory } from "../downtime-ai/contracts";
 import type { CanonicalStop } from "./canonical";
-import { classifyStatus, explanationRequired, meaningfulExplanation } from "./contracts";
-import type { AuditEvent, Decision, DecisionErrorCode, DecisionFields, DecisionInput, StoredAnalysis } from "./contracts";
+import { classifyStatus, explanationRequired, meaningfulExplanation, stopKey } from "./contracts";
+import type { AuditEvent, Decision, DecisionErrorCode, DecisionFields, DecisionInput, StoredAnalysis, SummaryIndex } from "./contracts";
 import { inTransaction } from "./migrations";
 import { decisionSchema } from "./schema";
+import { SUMMARY_BATCH_SQL } from "./summary-query";
 
 type SqlRow = Record<string, unknown>;
 const identity = "machine_id = ? AND shift_id = ? AND stop_id = ?";
@@ -61,6 +62,7 @@ export function openInvestigationRepository(path: string) {
     decision: database.prepare(`SELECT * FROM decisions WHERE ${version}`),
     hasStale: database.prepare(`SELECT 1 FROM decisions WHERE ${identity} AND fingerprint <> ? LIMIT 1`),
     events: database.prepare(`SELECT * FROM decision_events WHERE ${identity} ORDER BY rowid DESC`),
+    summaries: database.prepare(SUMMARY_BATCH_SQL),
     addAnalysis: database.prepare(`
       INSERT INTO ai_analyses (id, machine_id, shift_id, stop_id, fingerprint, model, response, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -109,6 +111,33 @@ export function openInvestigationRepository(path: string) {
       }
     }
     return summary;
+  }
+
+  function summaries(stops: readonly CanonicalStop[]): SummaryIndex {
+    const result: SummaryIndex = {};
+    const batchSize = 512;
+    const multiple = stops.length > batchSize;
+    if (multiple) database.exec("BEGIN");
+    try {
+      for (let offset = 0; offset < stops.length; offset += batchSize) {
+        const requested = stops.slice(offset, offset + batchSize).map((stop) => [...identifiers(stop), stop.fingerprint]);
+        for (const row of statements.summaries.all(JSON.stringify(requested))) {
+          const decision = row.category == null ? null : { category: row.category as DowntimeCategory, revision: Number(row.revision) };
+          const latest = row.latest_response == null ? null : stopAnalysisSchema.parse(JSON.parse(String(row.latest_response)));
+          const summary = classifyStatus(String(row.fingerprint), decision, latest, Boolean(row.stale));
+          if (row.linked_response != null) {
+            summary.decisionAnalysisStatus = row.same_analysis
+              ? latest?.status : stopAnalysisSchema.parse(JSON.parse(String(row.linked_response))).status;
+          }
+          result[stopKey({ machineId: String(row.machine_id), shiftId: String(row.shift_id), stopId: String(row.stop_id) })] = summary;
+        }
+      }
+      if (multiple) database.exec("COMMIT");
+      return result;
+    } catch (error) {
+      if (multiple) database.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   function snapshot(stop: CanonicalStop) {
@@ -170,6 +199,7 @@ export function openInvestigationRepository(path: string) {
   return {
     close: () => database.close(),
     summary: summarize,
+    summaries,
     snapshot,
     saveDecision,
     storeAnalysis(stop: CanonicalStop, model: string, result: StopAnalysis) {

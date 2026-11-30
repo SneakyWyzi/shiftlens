@@ -3,7 +3,11 @@ import type { CanonicalShift } from "./canonical";
 import { locateStop, stopKey } from "./contracts";
 import type { SummaryIndex } from "./contracts";
 
-export function aggregateDowntime({ shift, stops }: CanonicalShift, summaries: SummaryIndex) {
+type DowntimeSource = Pick<CanonicalShift, "shift"> & {
+  stops: readonly Pick<CanonicalShift["stops"][number], "state" | "recordId" | "durationSeconds">[];
+};
+
+export function aggregateDowntime({ shift, stops }: DowntimeSource, summaries: SummaryIndex) {
   const milliseconds: Record<DowntimeCategory, number> = { breakdown: 0, changeover: 0, material_wait: 0, other: 0 };
   let registered = 0;
   let unclassified = 0;

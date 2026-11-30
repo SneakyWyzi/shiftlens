@@ -76,7 +76,8 @@ export function createOllamaProvider({
 
         try {
           return chatSchema.parse(await readBoundedJson(response, 32_768)).message.content;
-        } catch {
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "TimeoutError") throw new AnalysisError("timeout");
           throw new AnalysisError("invalid_result");
         }
       } catch (error) {

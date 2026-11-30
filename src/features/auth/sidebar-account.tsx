@@ -1,3 +1,5 @@
+"use client";
+
 import { LogOut } from "lucide-react";
 import { useRef, useState } from "react";
 import { ROLE_LABELS } from "./permissions";

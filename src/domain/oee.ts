@@ -1,5 +1,5 @@
 export function ratio(numerator: number, denominator: number): number | null {
-  if (denominator <= 0) return null;
+  if (!Number.isFinite(denominator) || denominator <= 0) return null;
   const value = numerator / denominator;
   return Number.isFinite(value) ? value : null;
 }

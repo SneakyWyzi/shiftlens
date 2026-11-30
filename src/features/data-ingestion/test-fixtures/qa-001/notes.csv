@@ -1,0 +1,2 @@
+﻿machine_id,shift_id,record_id,start,end,comment
+TST-TPA-11,QA-001,QA-001-N0,2027-01-10T08:03:50+05:00,2027-01-10T08:05:50+05:00,Устранена утечка на соединении

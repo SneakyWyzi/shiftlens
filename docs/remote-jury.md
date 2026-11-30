@@ -20,12 +20,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Не удалось создать архив 
 Expand-Archive -LiteralPath $archive -DestinationPath $release
 ```
 
-Если изменения Phase 9 пока в рабочем дереве, перенесите их из корня репозитория в копию:
-
-```powershell
-Copy-Item -LiteralPath 'src/features/auth/request-policy.ts' -Destination (Join-Path $release 'src/features/auth')
-Copy-Item -LiteralPath 'scripts/prepare-remote-jury.mjs' -Destination (Join-Path $release 'scripts')
-```
+Для выпуска выбирайте проверенный коммит целиком. Для проверки незакоммиченной версии переносите все проверяемые изменения в отдельную тестовую копию. Действующую копию жюри обновляйте только в согласованное окно. [Чек-лист выпуска](release-checklist.md)
 
 Затем установите зависимости и соберите приложение только в этой копии:
 

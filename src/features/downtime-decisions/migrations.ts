@@ -91,6 +91,65 @@ export const migrations = [`
     created_at TEXT NOT NULL
   ) STRICT;
   ALTER TABLE decision_events ADD COLUMN actor_role TEXT CHECK(actor_role IN ('master', 'manager', 'admin'));
+`, `
+  CREATE TABLE import_packages (
+    id TEXT PRIMARY KEY,
+    author_id TEXT NOT NULL REFERENCES users(id),
+    author_label TEXT NOT NULL,
+    source_label TEXT NOT NULL,
+    content_hash TEXT NOT NULL CHECK(length(content_hash) = 64),
+    schema_version INTEGER NOT NULL CHECK(schema_version = 1),
+    validation_outcome TEXT NOT NULL CHECK(validation_outcome IN ('valid', 'warnings')),
+    byte_count INTEGER NOT NULL CHECK(byte_count > 0),
+    row_count INTEGER NOT NULL CHECK(row_count > 0),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL CHECK(expires_at > created_at),
+    activated_at INTEGER CHECK(activated_at >= created_at)
+  ) STRICT;
+  CREATE UNIQUE INDEX imports_active_hash ON import_packages(content_hash) WHERE activated_at IS NOT NULL;
+  CREATE INDEX imports_pending_expiry ON import_packages(expires_at) WHERE activated_at IS NULL;
+  CREATE INDEX imports_pending_owner ON import_packages(author_id, content_hash) WHERE activated_at IS NULL;
+
+  CREATE TABLE import_files (
+    package_id TEXT NOT NULL REFERENCES import_packages(id) ON DELETE CASCADE,
+    filename TEXT NOT NULL CHECK(filename IN ('shifts.csv', 'planned_breaks.csv', 'states.csv', 'messages.csv', 'notes.csv', 'quality.csv', 'cycles.csv')),
+    content BLOB NOT NULL,
+    sha256 TEXT NOT NULL CHECK(length(sha256) = 64),
+    byte_count INTEGER NOT NULL CHECK(byte_count > 0 AND byte_count = length(content)),
+    row_count INTEGER NOT NULL CHECK(row_count >= 0),
+    PRIMARY KEY(package_id, filename)
+  ) STRICT;
+
+  CREATE TABLE imported_shifts (
+    machine_id TEXT NOT NULL,
+    shift_id TEXT NOT NULL,
+    package_id TEXT NOT NULL REFERENCES import_packages(id),
+    start_at TEXT NOT NULL,
+    end_at TEXT NOT NULL,
+    product TEXT NOT NULL,
+    PRIMARY KEY(machine_id, shift_id)
+  ) STRICT;
+  CREATE INDEX imported_shifts_package ON imported_shifts(package_id);
+
+  CREATE TRIGGER active_import_no_update BEFORE UPDATE ON import_packages WHEN OLD.activated_at IS NOT NULL
+    BEGIN SELECT RAISE(ABORT, 'active import is immutable'); END;
+  CREATE TRIGGER active_import_no_delete BEFORE DELETE ON import_packages WHEN OLD.activated_at IS NOT NULL
+    BEGIN SELECT RAISE(ABORT, 'active import is immutable'); END;
+  CREATE TRIGGER import_file_no_update BEFORE UPDATE ON import_files
+    BEGIN SELECT RAISE(ABORT, 'import file is immutable'); END;
+  CREATE TRIGGER active_import_file_no_delete BEFORE DELETE ON import_files
+    WHEN EXISTS (SELECT 1 FROM import_packages WHERE id = OLD.package_id AND activated_at IS NOT NULL)
+    BEGIN SELECT RAISE(ABORT, 'active import file is immutable'); END;
+  CREATE TRIGGER active_import_file_no_insert BEFORE INSERT ON import_files
+    WHEN EXISTS (SELECT 1 FROM import_packages WHERE id = NEW.package_id AND activated_at IS NOT NULL)
+    BEGIN SELECT RAISE(ABORT, 'active import file is immutable'); END;
+  CREATE TRIGGER imported_shift_no_update BEFORE UPDATE ON imported_shifts
+    BEGIN SELECT RAISE(ABORT, 'imported shift is immutable'); END;
+  CREATE TRIGGER imported_shift_no_delete BEFORE DELETE ON imported_shifts
+    BEGIN SELECT RAISE(ABORT, 'imported shift is immutable'); END;
+  CREATE TRIGGER imported_shift_no_late_insert BEFORE INSERT ON imported_shifts
+    WHEN EXISTS (SELECT 1 FROM import_packages WHERE id = NEW.package_id AND activated_at IS NOT NULL)
+    BEGIN SELECT RAISE(ABORT, 'active import shift list is immutable'); END;
 `];
 
 export function inTransaction<T>(database: DatabaseSync, write: () => T): T {
