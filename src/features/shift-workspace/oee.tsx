@@ -7,7 +7,7 @@ export function OeeCard({ metrics }: { metrics: ShiftMetrics }) {
   // Availability uses RUN / planned_seconds; performance uses produced × ideal seconds per item / RUN.
   // Quality is (produced - rejected) / produced from quality.csv, even for observed-only counts.
   const gauges = [
-    { label: "OEE", value: metrics.oee, context: "Произведение трёх факторов" },
+    { label: "OEE", value: metrics.oee, context: "Три фактора" },
     { label: "Доступность", value: metrics.availability, context: `${durationLabel(metrics.runSeconds)} из ${durationLabel(metrics.plannedSeconds)}` },
     { label: "Производительность", value: metrics.performance, context: "Идеальное время выпуска / время работы" },
     { label: "Качество", value: metrics.quality, context: metrics.qualityScope === "observed_cycles_only"

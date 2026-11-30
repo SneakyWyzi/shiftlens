@@ -43,7 +43,8 @@ export function LoginForm() {
       <section className="surface login-panel" aria-labelledby="login-heading">
         <div className="login-brand"><Activity size={19} aria-hidden="true" />ShiftLens</div>
         <h1 id="login-heading">Вход в ShiftLens</h1>
-        <form method="post" action="/api/auth/login" onSubmit={logIn} aria-busy={pending}>
+        <p id="login-help" className="login-help">Данные для входа выдаёт администратор.</p>
+        <form method="post" action="/api/auth/login" onSubmit={logIn} aria-busy={pending} aria-describedby="login-help">
           <label htmlFor="login-name">Имя пользователя</label>
           <input id="login-name" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={48} required />
           <label htmlFor="login-password">Пароль</label>

@@ -52,7 +52,10 @@ export function ProductionSummary({ metrics }: { metrics: ShiftMetrics }) {
 
   return (
     <section className="surface production-summary" aria-labelledby="production-heading">
-      <div className="section-heading"><h2 id="production-heading" className="panel-title">Выполнение плана</h2></div>
+      <div className="section-heading">
+        <h2 id="production-heading" className="panel-title">Выполнение плана</h2>
+        {metrics.stopSeconds > 0 && <a className="overview-stop-link" href="#stop-log">К остановкам</a>}
+      </div>
       <dl className="production-counts">
         <div>
           <dt>{observed ? "Зарегистрированный годный выпуск" : "Фактический годный выпуск"}</dt>

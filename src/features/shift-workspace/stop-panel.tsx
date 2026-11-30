@@ -37,6 +37,7 @@ export function StopPanel({ stop, shift, role, evidenceFingerprint, onClose, onS
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const decisionRef = useRef<HTMLFieldSetElement>(null);
   const requestScope = useRef<AbortController | null>(null);
   const savingRef = useRef(false);
   const [snapshot, setSnapshot] = useState<StopSnapshot | null>(null);
@@ -199,7 +200,10 @@ export function StopPanel({ stop, shift, role, evidenceFingerprint, onClose, onS
 
         {snapshot?.summary.status === "stale" && <p className="analysis-error">Источники изменились. Прежнее решение доступно в истории. Для текущих записей требуется новое подтверждение.</p>}
         <StopAnalysisSection locator={locator} stored={latest} permitted={can(role, "analyze")} disabled={!snapshot || saving || Boolean(blocked)}
-          onUseDraft={canDecide ? chooseCategory : undefined} onRunning={setAnalyzing} onSnapshot={(next) => {
+          onUseDraft={canDecide ? (category) => {
+            chooseCategory(category);
+            decisionRef.current?.querySelector<HTMLInputElement>(`input[name="stop-category"][value="${category}"]`)?.focus();
+          } : undefined} onRunning={setAnalyzing} onSnapshot={(next) => {
             if (next.fingerprint !== evidenceFingerprint) {
               setFeedback({ error: "source_changed", text: decisionErrors.source_changed });
               return;
@@ -208,7 +212,7 @@ export function StopPanel({ stop, shift, role, evidenceFingerprint, onClose, onS
             setSnapshot(next);
             onSummary(next.summary);
           }} />
-        {canDecide ? <fieldset className="category-fieldset" disabled={!snapshot || saving} aria-describedby="category-help">
+        {canDecide ? <fieldset ref={decisionRef} className="category-fieldset" disabled={!snapshot || saving} aria-describedby="category-help">
           <legend>Решение мастера</legend>
           {current && <p className="current-decision">
             <strong>{CATEGORY_LABELS[current.category]}</strong> · версия {current.revision} · <time dateTime={current.updatedAt}>{eventTime(current.updatedAt)}</time>

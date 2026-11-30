@@ -169,7 +169,7 @@ function AnalysisResult({ analysis, onUseDraft }: { analysis: StopAnalysis; onUs
       )}
       {category !== null && onUseDraft && (
         <button type="button" className="analysis-button analysis-draft-button" onClick={() => onUseDraft(category)}>
-          Выбрать в черновик
+          Перенести в черновик
         </button>
       )}
     </section>

@@ -74,6 +74,28 @@ function apply(preview = stage(), owner = actor) {
 }
 
 describe("participant CSV contract for manual imports", () => {
+  it("imports the published synthetic demo with its independently calculated metrics and suppresses duplicate activation", () => {
+    const prepared = validatePackage(SHIFT_CSV_FILES.map((filename) => ({
+      filename, content: readFileSync(join("examples/shift-import", filename)),
+    })));
+    const [entry] = prepared.investigations;
+    expect(prepared.shifts).toHaveLength(1);
+    expect(prepared.shifts[0]).toMatchObject({ machine_id: "DEMO-TPA-15", shift_id: "DEMO-S15-01", warnings: [] });
+    expect(entry.metrics).toMatchObject({
+      shiftSeconds: 3600, plannedSeconds: 3000, breakSeconds: 600, runSeconds: 2640, stopSeconds: 360,
+      produced: 176, good: 168, rejected: 8, targetGood: 180, shortfall: 12,
+      availability: 44 / 50, performance: 0.9, quality: 168 / 176, plannedSignalCoverage: 1,
+    });
+    expect(entry.metrics.oee).toBeCloseTo(0.756);
+    expect(entry.stops[0].messages.map(({ record_id }) => record_id)).toEqual(["DEMO15-A1"]);
+    expect(entry.stops[0].notes.map(({ record_id }) => record_id)).toEqual(["DEMO15-N1"]);
+    const result = apply(stage(prepared));
+    const duplicate = stage(prepared);
+    expect(duplicate).toMatchObject({ existingId: result.packageId, previewId: null });
+    expect(registry.history()).toHaveLength(1);
+    expect(registry.historical().map(({ shift }) => shift.shift_id)).toEqual(["DEMO-S15-01"]);
+  });
+
   it("recognizes both original bundles under the upload contract, including S10", () => {
     const packages = ["data/basic/S01", "data/advanced"].map((directory) => validatePackage(SHIFT_CSV_FILES.map((filename) => ({
       filename, content: readFileSync(join(directory, filename)),

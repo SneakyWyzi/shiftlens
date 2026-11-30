@@ -16,6 +16,7 @@ async function ImportsContent() {
   await connection();
   const { displayName, role } = await requireUser();
   if (!can(role, "viewImports")) redirect("/");
+  const canUpload = can(role, "importShifts");
   let history;
   try { history = getImportRepository().history(); }
   catch {
@@ -25,8 +26,10 @@ async function ImportsContent() {
   }
   return <WorkspaceShell user={{ displayName, role }} view="imports">
     <div className="import-workspace">
-      <header><h1>Импорт смен</h1><p>Реестр производственных смен и источников CSV.</p></header>
-      {can(role, "importShifts") && <UploadForm />}
+      <header><h1>Импорт смен</h1><p>{canUpload
+        ? "Реестр производственных смен и источников CSV."
+        : "Просмотр активированных смен и их источников. Пакеты добавляет мастер."}</p></header>
+      {canUpload && <UploadForm />}
       <ImportHistoryList history={history} />
     </div>
   </WorkspaceShell>;
