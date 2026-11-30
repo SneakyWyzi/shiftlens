@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { appendFixtureRecords, fixtureCsv, fixtureRecords } from "../test-utils/csv-fixture";
 import { importShifts, SHIFT_CSV_FILES, ShiftImportError } from "./import-shifts";
 import type { ShiftCsvFile, ShiftCsvFiles } from "./import-shifts";
 import { investigateShift } from "./investigation";
@@ -9,10 +10,6 @@ function loadFixtures(directory: string): ShiftCsvFiles {
     file,
     readFileSync(new URL(`../../data/${directory}/${file}`, import.meta.url), "utf8"),
   ])) as ShiftCsvFiles;
-}
-
-function append(csv: string, ...records: string[]): string {
-  return [csv.trimEnd(), ...records, ""].join("\r\n");
 }
 
 const basic = loadFixtures("basic/S01");
@@ -106,11 +103,11 @@ describe("official participant fixtures", () => {
 describe("timeline and evidence rules", () => {
   it("includes messages at STOP start and requires positive note overlap", () => {
     const { stops, metrics } = investigateBasic({
-      "messages.csv": append(basic["messages.csv"],
+      "messages.csv": appendFixtureRecords(basic["messages.csv"],
         "TPA-01,S01,at-start,2026-11-01T09:40:00+05:00,Начало",
         "TPA-01,S01,at-end,2026-11-01T10:10:00+05:00,Конец",
       ),
-      "notes.csv": append(basic["notes.csv"],
+      "notes.csv": appendFixtureRecords(basic["notes.csv"],
         "TPA-01,S01,ends-at-start,2026-11-01T09:30:00+05:00,2026-11-01T09:40:00+05:00,До остановки",
         "TPA-01,S01,partial,2026-11-01T09:39:00+05:00,2026-11-01T09:41:00+05:00,Перекрытие",
         "TPA-01,S01,starts-at-end,2026-11-01T10:10:00+05:00,2026-11-01T10:11:00+05:00,После остановки",
@@ -123,10 +120,10 @@ describe("timeline and evidence rules", () => {
 
   it("uses both machine and shift IDs when records share the same timestamps", () => {
     const files = Object.fromEntries(SHIFT_CSV_FILES.map((file) => {
-      const rows = basic[file].trimEnd().split(/\r?\n/).slice(1);
+      const rows = fixtureRecords(basic[file]).slice(1);
       const secondMachine = rows.map((row) => row.replace("TPA-01,", "TPA-99,").replace("S01-", "ALT-"));
       const secondShift = rows.map((row) => row.replaceAll("S01", "S11"));
-      return [file, append(basic[file], ...secondMachine, ...secondShift)];
+      return [file, appendFixtureRecords(basic[file], ...secondMachine, ...secondShift)];
     })) as ShiftCsvFiles;
     const investigations = importShifts(files).map(investigateShift);
     expect(investigations.map(({ stops }) => stops[0].messages.map(({ record_id }) => record_id)))
@@ -137,7 +134,7 @@ describe("timeline and evidence rules", () => {
 
   it("fills unlogged intervals with NO_SIGNAL and withholds full-shift OEE", () => {
     const { metrics, timeline } = investigateBasic({
-      "states.csv": basic["states.csv"].split(/\r?\n/).filter((line) => !line.includes("S01-R0")).join("\n"),
+      "states.csv": fixtureCsv(fixtureRecords(basic["states.csv"]).filter((record) => !record.includes("S01-R0"))),
     });
     expect(timeline[0]).toMatchObject({ state: "NO_SIGNAL", recordId: null, durationSeconds: 100 * 60 });
     expect(metrics).toMatchObject({
@@ -180,17 +177,20 @@ describe("CSV import validation", () => {
     expect(() => importShifts({ ...basic, "cycles.csv": undefined })).toThrow(/cycles\.csv/);
   });
 
-  it("supports a BOM, escaped quotes and multiline Russian text", () => {
-    const { stops } = investigateBasic({
-      "notes.csv": '\uFEFFmachine_id,shift_id,record_id,start,end,comment\r\n'
-        + 'TPA-01,S01,quoted,2026-11-01T09:41:00+05:00,2026-11-01T10:10:00+05:00,"Мастер: ""течь"", проверили.\r\nЗапустились."\r\n',
-    });
-    expect(stops[0].notes[0].comment).toBe('Мастер: "течь", проверили.\r\nЗапустились.');
+  it.each(["\n", "\r\n"] as const)("preserves quoted multiline Russian text with record delimiter %j", (delimiter) => {
+    const notes = "\uFEFF" + fixtureCsv([
+      "machine_id,shift_id,record_id,start,end,comment",
+      'TPA-01,S01,quoted,2026-11-01T09:41:00+05:00,2026-11-01T10:10:00+05:00,"Мастер: ""течь"", проверили.\r\nЗапустились.\nПроверили снова."',
+    ], delimiter);
+    const expected = 'Мастер: "течь", проверили.\r\nЗапустились.\nПроверили снова.';
+    expect(investigateBasic({ "notes.csv": notes }).stops[0].notes[0].comment).toBe(expected);
+    const appended = appendFixtureRecords(notes, "TPA-01,S01,extra,2026-11-01T09:42:00+05:00,2026-11-01T10:10:00+05:00,Осмотр");
+    expect(investigateBasic({ "notes.csv": appended }).stops[0].notes.map(({ comment }) => comment)).toEqual([expected, "Осмотр"]);
   });
 
   const invalidCases: Array<[string, ShiftCsvFile, (csv: string) => string, RegExp]> = [
     ["missing required column", "messages.csv", (csv) => csv.replace(",message", ",text"), /messages\.csv, строка 1, message/],
-    ["malformed quoting", "notes.csv", (csv) => append(csv, 'TPA-01,S01,"bad'), /notes\.csv.*Некорректный CSV/],
+    ["malformed quoting", "notes.csv", (csv) => appendFixtureRecords(csv, 'TPA-01,S01,"bad'), /notes\.csv.*Некорректный CSV/],
     ["invalid source offset", "shifts.csv", (csv) => csv.replace("+05:00", "+03:00"), /shifts\.csv.*start/],
     ["invalid calendar date", "shifts.csv", (csv) => csv.replace("2026-11-01", "2026-11-31"), /shifts\.csv.*start/],
     ["unknown composite key", "messages.csv", (csv) => csv.replace("TPA-01", "TPA-99"), /messages\.csv.*machine_id \+ shift_id/],
@@ -201,7 +201,7 @@ describe("CSV import validation", () => {
     ["inconsistent planned time", "shifts.csv", (csv) => csv.replace(",27000,", ",28800,"), /shifts\.csv.*planned_seconds/],
     ["zero active cavities", "shifts.csv", (csv) => csv.replace(",30,2,", ",30,0,"), /shifts\.csv.*active_cavities/],
     ["invalid reject count", "quality.csv", (csv) => csv.replace(",72", ",1441"), /quality\.csv.*rejected/],
-    ["duplicate quality summary", "quality.csv", (csv) => append(csv, "TPA-01,S01,whole_shift,1440,72"), /quality\.csv.*одна сводка/],
+    ["duplicate quality summary", "quality.csv", (csv) => appendFixtureRecords(csv, "TPA-01,S01,whole_shift,1440,72"), /quality\.csv.*одна сводка/],
     ["duplicate cycle number", "cycles.csv", (csv) => csv.replace(",S01,2,", ",S01,1,"), /cycles\.csv.*cycle_no/],
   ];
 

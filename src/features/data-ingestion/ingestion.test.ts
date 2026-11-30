@@ -10,6 +10,7 @@ import { importShifts } from "../../domain/import-shifts";
 import { investigateShift } from "../../domain/investigation";
 import { openDatabase } from "../../lib/database";
 import { createSnapshot, restoreSnapshot } from "../../lib/sqlite-backup";
+import { appendFixtureRecords, fixtureRecords } from "../../test-utils/csv-fixture";
 import { compareShifts, downtimePareto, planTotals, productionLoss } from "../analytics/calculations";
 import { protect } from "../auth/http";
 import { openAuthRepository } from "../auth/repository";
@@ -34,9 +35,14 @@ const original = basic.map((dataset) => ({ shift: dataset.shift, ...investigateS
 const reserved = basic.map(({ shift }) => shift);
 const entries = (changes: Partial<typeof sample> = {}) => SHIFT_CSV_FILES.map((filename) => ({ filename, content: Buffer.from(changes[filename] ?? sample[filename], "utf8") }));
 const second = (text: string) => text.replaceAll("QA-001", "QA-002").replaceAll("2027-01-10", "2027-01-11");
-const combined = Object.fromEntries(SHIFT_CSV_FILES.map((filename) => [filename, `${sample[filename].trimEnd()}\n${second(sample[filename]).split("\n").slice(1).join("\n")}`])) as typeof sample;
-const partialStates = sample["states.csv"].replace("08:15:00+05:00,RUN", "08:12:00+05:00,RUN").trimEnd()
-  + "\nTST-TPA-11,QA-001,QA-001-U0,2027-01-10T08:12:00+05:00,2027-01-10T08:15:00+05:00,NO_SIGNAL\n";
+const combined = Object.fromEntries(SHIFT_CSV_FILES.map((filename) => {
+  const csv = sample[filename];
+  return [filename, appendFixtureRecords(csv, ...fixtureRecords(second(csv)).slice(1))];
+})) as typeof sample;
+const partialStates = appendFixtureRecords(
+  sample["states.csv"].replace("08:15:00+05:00,RUN", "08:12:00+05:00,RUN"),
+  "TST-TPA-11,QA-001,QA-001-U0,2027-01-10T08:12:00+05:00,2027-01-10T08:15:00+05:00,NO_SIGNAL",
+);
 const origin = "http://127.0.0.1:3117";
 const locator = { machineId: "TST-TPA-11", shiftId: "QA-001", stopId: "QA-001-D0" };
 
@@ -126,7 +132,7 @@ describe("participant CSV contract for manual imports", () => {
   });
 
   it.each([
-    ["shifts.csv", (text: string) => `${text.trimEnd()}\n${text.trimEnd().split("\n")[1]}\n`, /Повторяющийся идентификатор/],
+    ["shifts.csv", (text: string) => appendFixtureRecords(text, fixtureRecords(text)[1]), /Повторяющийся идентификатор/],
     ["quality.csv", (text: string) => text.replace("QA-001", "NO-SUCH-SHIFT"), /Смена для этого станка не найдена/],
     ["quality.csv", (text: string) => text.replace("24,2", "24,-2"), /rejected/],
     ["quality.csv", (text: string) => text.replace("24,2", "20,2"), /превышает сводку ОТК/],
