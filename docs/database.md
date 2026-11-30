@@ -1,8 +1,8 @@
 # База данных ShiftLens
 
-SQLite хранит анализы ИИ, решения мастеров, записи аудита, пользователей и сессии. Сменные задания, состояния, параметры оборудования, циклы, заметки и сводки ОТК читаются из файлов в `data/`. Они остаются первичными данными. Загрузка пакетов через сайт, таблицы импортированных наборов и хранение событий эмулятора в SQLite отсутствуют.
+SQLite хранит анализы ИИ, решения мастеров, записи аудита, пользователей, сессии и реестр загруженных смен. Исходные S01–S10 читаются из `data/`. Для новых смен первичные данные сохраняются в SQLite в виде оригинальных CSV. События эмулятора остаются в памяти процесса.
 
-Схема взята из [migrations.ts](../src/features/downtime-decisions/migrations.ts). Все шесть таблиц объявлены `STRICT`. Для всех перечисленных столбцов SQL `DEFAULT` отсутствует. Значения вроде `enabled = 1`, первой ревизии `1` и времени создания задаёт код записи. `NULL` в таблицах ниже означает, что схема разрешает такое значение. Первичные ключи `TEXT` в этих `STRICT`-таблицах обязательны.
+Схема взята из [migrations.ts](../src/features/downtime-decisions/migrations.ts). Все девять таблиц объявлены `STRICT`. Для всех перечисленных столбцов SQL `DEFAULT` отсутствует. Значения вроде `enabled = 1`, первой ревизии `1` и времени создания задаёт код записи. `NULL` в таблицах ниже означает, что схема разрешает такое значение. Первичные ключи `TEXT` в этих `STRICT`-таблицах обязательны.
 
 ## Связи ER
 
@@ -16,6 +16,9 @@ erDiagram
     ai_analyses |o..o{ decisions : "анализ той же версии STOP"
     ai_analyses |o..o{ decision_events : "анализ той же версии STOP"
     decisions ||..o{ decision_events : "ключ версии STOP"
+    users ||..o{ import_packages : "author_id"
+    import_packages ||..o{ import_files : "package_id"
+    import_packages ||..o{ imported_shifts : "package_id"
 
     users {
         TEXT id PK
@@ -60,11 +63,29 @@ erDiagram
         TEXT actor_id
         INTEGER revision
     }
+    import_packages {
+        TEXT id PK
+        TEXT author_id FK
+        TEXT content_hash
+        INTEGER expires_at
+        INTEGER activated_at
+    }
+    import_files {
+        TEXT package_id PK, FK
+        TEXT filename PK
+        BLOB content
+        TEXT sha256
+    }
+    imported_shifts {
+        TEXT machine_id PK
+        TEXT shift_id PK
+        TEXT package_id FK
+    }
 ```
 
 - Версия остановки задаётся четвёркой `(machine_id, shift_id, stop_id, fingerprint)`. SQLite связывает с ней `decision_events → decisions`.
 - Связи `decisions → ai_analyses` и `decision_events → ai_analyses` содержат пять полей `(analysis_id, machine_id, shift_id, stop_id, fingerprint)` и указывают на `(id, machine_id, shift_id, stop_id, fingerprint)`. При `analysis_id = NULL` ссылки на анализ нет.
-- Для всех внешних ключей действуют `ON UPDATE NO ACTION` и `ON DELETE NO ACTION`. Каскадных изменений нет.
+- Для внешних ключей действуют `ON UPDATE NO ACTION` и `ON DELETE NO ACTION`. Исключение — `import_files.package_id` с `ON DELETE CASCADE`, очищающий файлы просроченных предпросмотров.
 - Связь идентификаторов смены и STOP с CSV проверяет приложение. `decision_events.actor_id` логически указывает на автора. Внешнего ключа на `users` у этого поля нет. Имя и роль автора сохраняются на момент решения, ранние записи демонстрационного актёра остаются читаемыми.
 
 ## Таблицы
@@ -176,10 +197,26 @@ erDiagram
 
 **Ключи и индексы.** PK `id`. Других индексов, `UNIQUE` и триггеров защиты от правки нет. Обработчики и CLI добавляют события через `record()`.
 
+### `import_packages`
+
+Предпросмотр и запись активации. Поля `id`, `author_id`, `author_label`, `source_label`, `content_hash`, `validation_outcome` — обязательные `TEXT`. `author_id` ссылается на `users.id`, имя автора сохраняется снимком. `content_hash` — 64 символа. `validation_outcome` принимает `valid` или `warnings`. Поля `schema_version`, `byte_count`, `row_count`, `created_at` и `expires_at` — обязательные `INTEGER`. Версия формата равна 1, объём и число строк положительные, срок позже времени создания. `activated_at INTEGER` допускает `NULL` и при активации содержит время не ранее создания. Даты хранятся в миллисекундах Unix.
+
+PK `id`. Уникальный частичный индекс `imports_active_hash` действует для активного пакета. Частичные индексы `imports_pending_expiry` и `imports_pending_owner` обслуживают незавершённые предпросмотры. Триггеры запрещают правку и удаление активного пакета.
+
+### `import_files`
+
+Обязательные `package_id`, `filename` и `sha256` имеют тип `TEXT`, `content` — `BLOB`, `byte_count` и `row_count` — `INTEGER`. Имя выбирается из семи допустимых CSV, хеш имеет 64 символа. Размер положительный и равен длине BLOB. Число строк неотрицательное.
+
+PK `(package_id, filename)`, FK `package_id → import_packages.id`. Триггеры запрещают обновление всех оригиналов и вставку или удаление файлов уже активного пакета. BLOB содержит исходные байты, включая BOM и разрывы строк.
+
+### `imported_shifts`
+
+Обязательные `TEXT`-поля `machine_id`, `shift_id`, `package_id`, `start_at`, `end_at` и `product`. Даты сохраняют исходные метки. PK `(machine_id, shift_id)`, FK `package_id → import_packages.id`, индекс `imported_shifts_package(package_id)`. Триггеры запрещают обновление, удаление и позднее добавление смены в активный пакет. Сопоставление с защищёнными ключами файлов S01–S10 выполняет приложение. [Жизненный цикл импорта](data-ingestion.md)
+
 ## Транзакции, версии и сохранность
 
 - `openDatabase()` включает `busy_timeout = 5000`, `foreign_keys = ON` и `journal_mode = WAL` для файловой БД. `databasePath()` запрещает размещение в `public/`. Управляйте доступом к файлу средствами ОС. `DatabaseSync` выполняет SQL синхронно. [Конфигурация](../src/lib/database.ts)
-- `migrate()` читает `PRAGMA user_version` и применяет миграции в транзакции `BEGIN IMMEDIATE`. Версия 1 добавляет анализы, решения и аудит. Версия 2 добавляет пользователей, сессии, события безопасности и допускающее `NULL` поле `decision_events.actor_role`. Старые строки сохраняются.
+- `migrate()` читает `PRAGMA user_version` и применяет миграции в транзакции `BEGIN IMMEDIATE`. Версия 1 добавляет анализы, решения и аудит. Версия 2 добавляет пользователей, сессии, события безопасности и допускающее `NULL` поле `decision_events.actor_role`. Версия 3 добавляет три таблицы реестра и их ограничения. Старые строки сохраняются.
 - `canonicalStop()` строит отпечаток SHA-256 от ключа остановки, состояния, границ, длительности и отсортированных оригинальных свидетельств. Изменение источника создаёт новый ключ версии. Прежние решения остаются в истории и исключаются из текущих агрегатов. [Отпечаток](../src/features/downtime-decisions/canonical.ts)
 - `saveDecision()` под блокировкой записи сравнивает `expectedRevision` с текущим номером, проверяет связь с последним анализом данной версии, записывает решение и событие аудита. Ошибка откатывает обе операции. Повтор точно той же правки при подходящей ревизии возвращает уже сохранённое состояние. [Решения и аудит](../src/features/downtime-decisions/repository.ts)
 - Сессии выделены из пользователей, анализы отделены от решений, аудит вынесен в таблицу событий. Осознанно дублируются имя и роль автора, вопрос, ответ и обоснование на момент правки. Ответ модели хранится JSON целиком, чтобы сохранить его структуру и ссылки на источник.

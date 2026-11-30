@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { ShiftImportError } from "@/domain/import-shifts";
 import { requireUser } from "../auth/runtime";
-import { loadParticipantShifts } from "@/features/shift-workspace/load-participant-shifts";
+import { loadHistoricalShifts } from "@/features/data-ingestion/runtime";
 import { buildSummaries } from "../downtime-decisions/projections";
 import { getInvestigationRepository } from "../downtime-decisions/runtime";
 import { ShiftWorkspace } from "./shift-workspace";
@@ -27,7 +27,7 @@ async function ParticipantWorkspace({ view }: { view: "overview" | "journal" }) 
   let shifts;
   let summaries;
   try {
-    shifts = await loadParticipantShifts();
+    shifts = await loadHistoricalShifts();
     summaries = buildSummaries(shifts, getInvestigationRepository().summary);
   } catch (error) {
     const detail = error instanceof ShiftImportError

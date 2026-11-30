@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { ISSUE_LABELS } from "../downtime-decisions/contracts";
 import { countLabel, durationLabel, percentLabel, sourceDate } from "../shift-workspace/presentation";
 import type { ShiftInvestigation } from "../shift-workspace/presentation";
-import { compareMachines, compareShifts, dataLimitations, downtimePareto, investigationCounts, planTotals, productionLoss, wholeShift } from "./calculations";
+import { compareMachines, compareShifts, dataLimitations, downtimePareto, investigationCounts, planTotals, productionLoss } from "./calculations";
 import { OeeTrend, ParetoChart, signed, Waterfall } from "./charts";
 import { analyticsLink, shiftKey } from "./filters";
 import type { AnalyticsFilters } from "./filters";
@@ -61,19 +61,18 @@ function SelectedShift({ entry }: { entry: ShiftInvestigation }) {
   // the coverage panel still shows recorded RUN, STOP and observed quality from calculateMetrics.
   const loss = productionLoss(metrics);
   const limits = dataLimitations(metrics);
-  const available = wholeShift(metrics);
-  const plan = planTotals([entry]);
-  const shortfall = plan.target - plan.good;
+  const difference = metrics.planDifference;
+  const shortfall = difference === null ? null : -difference;
   const detail = `${shift.shift_id} · ${shift.machine_id} · ${sourceDate(shift.start)}`;
   return <section className="analytics-block" aria-labelledby="selected-shift-title">
     <div className="analytics-section-heading"><div><h2 id="selected-shift-title" className="panel-title">Разбор смены <span className="technical">{detail}</span></h2></div>
       <a href={analyticsLink("/", { machine: shift.machine_id, shift: shift.shift_id })}>Открыть обзор смены</a></div>
     <div className="surface"><Stats items={[
       ["План, шт.", countLabel(metrics.targetGood)],
-      [available ? "Годный выпуск, шт." : "Учтённый годный выпуск, шт.", countLabel(metrics.good)],
-      [shortfall < 0 ? "Сверх плана, шт." : "Недовыпуск, шт.", available ? <span className={shortfall > 0 ? "text-loss" : undefined}>{countLabel(Math.abs(shortfall))}</span> : "—"],
-      ["Выполнение плана", percentLabel(plan.fulfillment)],
-      ["OEE за смену", percentLabel(available ? metrics.oee : null)],
+      [difference !== null ? "Годный выпуск, шт." : "Учтённый годный выпуск, шт.", countLabel(metrics.good)],
+      [shortfall !== null && shortfall < 0 ? "Сверх плана, шт." : "Недовыпуск, шт.", shortfall !== null ? <span className={shortfall > 0 ? "text-loss" : undefined}>{countLabel(Math.abs(shortfall))}</span> : "—"],
+      ["Выполнение плана", percentLabel(metrics.planFulfillment)],
+      ["OEE за смену", percentLabel(metrics.oee)],
     ]} /></div>
     {loss ? <div className="analytics-grid analytics-balance">
       <Panel id="waterfall" title="Производственный баланс" note="От теоретического выпуска до годных изделий">
@@ -92,8 +91,8 @@ function SelectedShift({ entry }: { entry: ShiftInvestigation }) {
       </Panel>
     </div> : <Panel id="incomplete-shift" title="Ограничения данных смены" note={limits.length ? limits.join(". ") : "Неприменимы параметры производственного баланса."}>
       <Stats items={[["Покрытие сигнала", <span className="text-warning" key="coverage">{percentLabel(metrics.plannedSignalCoverage)}</span>], ["Нет сигнала", durationLabel(metrics.noSignalSeconds)],
-        ["Учтённая работа", durationLabel(metrics.runSeconds)], ["Учтённый простой", durationLabel(metrics.stopSeconds)], ["Учтённое качество", percentLabel(metrics.quality)]]} />
-      <p className="analytics-warning">Баланс полного производственного потенциала, OEE, {metrics.noSignalSeconds > 0 && "доступность, "}производительность и итоговое отклонение от плана недоступны. Учтённые остановки входят в анализ простоев.</p>
+        ["Учтённая работа", durationLabel(metrics.runSeconds)], ["Учтённый простой", durationLabel(metrics.stopSeconds)], [difference === null ? "Учтённое качество" : "Качество за смену", percentLabel(metrics.quality)]]} />
+      <p className="analytics-warning">Баланс полного производственного потенциала недоступен. {limits.length > 0 && <>OEE и {metrics.noSignalSeconds > 0 && "доступность и "}производительность недоступны. </>}{difference === null && "Итоговое отклонение от плана недоступно. "}Учтённые остановки входят в анализ простоев.</p>
     </Panel>}
   </section>;
 }
@@ -135,13 +134,13 @@ export function AnalyticsWorkspace({ data, filters }: { data: NonNullable<Awaite
             <span key="quality">{percentLabel(quality)}{qualityScope !== "whole_shift" && <small> · учтённое</small>}</span>, percentLabel(shifts[index].metrics.plannedSignalCoverage)],
         }))} />
       </Panel>
-      <Panel id="plan-comparison" title="Выполнение плана" note={`${countLabel(plan.eligible)} ${shiftNouns[plural.select(plan.eligible)]} в расчёте · ${countLabel(plan.excluded)} исключено из-за неполных данных`}>
+      <Panel id="plan-comparison" title="Выполнение плана" note={`${countLabel(plan.eligible)} ${shiftNouns[plural.select(plan.eligible)]} в расчёте · ${countLabel(plan.excluded)} исключено без итоговой сводки ОТК`}>
         <Stats items={[["План, шт.", countLabel(plan.eligible ? plan.target : null)], ["Годный выпуск, шт.", countLabel(plan.eligible ? plan.good : null)], ["Выполнение", percentLabel(plan.fulfillment)]]} />
         <Table name="Выполнение плана по сменам" columns={["Смена", "Станок", "План, шт.", "Годные, шт.", "Выполнение", "Отклонение, шт."]}
           rows={rows.map(({ shift, plan }) => ({ key: shiftKey(shift), cells: [<a key="detail" className="technical" href={details(shift)}>{shift.shift_id}</a>, shift.machine_id,
             countLabel(plan?.target ?? null), countLabel(plan?.good ?? null), percentLabel(plan?.fulfillment ?? null), plan ? <span key="difference" className={plan.difference < 0 ? "text-loss" : undefined}>{signed(plan.difference)}</span> : "—"] }))} />
       </Panel>
-      <Panel id="machine-comparison" title="Сравнение станков" note="Выпуск и время по всем записям. Выполнение плана — только по сменам с полными данными.">
+      <Panel id="machine-comparison" title="Сравнение станков" note="Выпуск и время по всем записям. Выполнение плана учитывает смены с итоговой сводкой ОТК.">
         <Table name="Сравнение станков" columns={["Станок", "Смен в расчёте плана / всего", "Работа", "Простой", "Учтённый выпуск, шт.", "Выполнение плана", "Покрытие"]}
           rows={machines.map(({ machine, shifts, run, stop, produced, plan, coverage }) => ({ key: machine, cells: [machine,
             `${countLabel(plan.eligible)} / ${countLabel(shifts)}`, durationLabel(run), durationLabel(stop), countLabel(produced), percentLabel(plan.fulfillment), percentLabel(coverage)] }))} />

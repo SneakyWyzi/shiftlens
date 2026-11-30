@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openAuthRepository } from "../features/auth/repository";
+import { migrations } from "../features/downtime-decisions/migrations";
 import { openDatabase } from "./database";
 import { createSnapshot, restoreSnapshot, verifySnapshot } from "./sqlite-backup";
 
@@ -52,7 +53,7 @@ describe("SQLite recovery", () => {
       await restoreSnapshot(snapshot, restoredPath);
       const restoredDb = new DatabaseSync(restoredPath, { readOnly: true });
       try {
-        expect(restoredDb.prepare("PRAGMA user_version").get()?.user_version).toBe(2);
+        expect(restoredDb.prepare("PRAGMA user_version").get()?.user_version).toBe(migrations.length);
         expect(restoredDb.prepare("SELECT category, revision FROM decision_events").get()).toMatchObject({ category: "breakdown", revision: 1 });
         expect(restoredDb.prepare("SELECT COUNT(*) AS total FROM sessions").get()?.total).toBe(1);
         expect(restoredDb.prepare("SELECT COUNT(*) AS total FROM security_events").get()?.total).toBe(2);

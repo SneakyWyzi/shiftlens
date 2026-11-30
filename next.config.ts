@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
+import { IMPORT_LIMITS } from "./src/features/data-ingestion/contracts";
 
 const nextConfig: NextConfig = {
+  experimental: { proxyClientMaxBodySize: IMPORT_LIMITS.packageBytes + IMPORT_LIMITS.multipartOverhead },
   agentRules: false,
   cacheComponents: true,
   partialPrefetching: true,

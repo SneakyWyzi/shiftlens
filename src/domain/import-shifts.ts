@@ -1,5 +1,7 @@
 import { CsvError, parse } from "csv-parse/sync";
 import * as z from "zod";
+import { SHIFT_CSV_FILES } from "./csv-contract";
+import type { ShiftCsvFile } from "./csv-contract";
 import { MACHINE_STATES, QUALITY_SCOPES } from "./types";
 import type { Interval, Shift, ShiftDataset, ShiftKey } from "./types";
 
@@ -33,16 +35,23 @@ const schemas = {
   }),
 };
 
-export type ShiftCsvFile = keyof typeof schemas;
+export { SHIFT_CSV_FILES } from "./csv-contract";
+export type { ShiftCsvFile } from "./csv-contract";
 export type ShiftCsvFiles = Readonly<Record<ShiftCsvFile, string>>;
-export const SHIFT_CSV_FILES = Object.keys(schemas) as ReadonlyArray<ShiftCsvFile>;
+export type ShiftCsvCounts = Record<ShiftCsvFile, number>;
+
+interface ParseOptions {
+  strictUpload?: boolean;
+  maxRows?: number;
+  maxRecordSize?: number;
+}
 
 export class ShiftImportError extends Error {
   constructor(
     readonly file: ShiftCsvFile,
     readonly line: number | undefined,
     readonly field: string | undefined,
-    detail: string,
+    readonly detail: string,
   ) {
     const location = [file, line === undefined ? undefined : `строка ${line}`, field].filter(Boolean).join(", ");
     super(`${location}: ${detail}`);
@@ -60,10 +69,28 @@ function invalid(row: CsvRow<unknown>, field: string, detail: string): never {
   throw new ShiftImportError(row.file, row.line, field, detail);
 }
 
+const uploadRequirements: Record<string, string> = {
+  start: "Ожидается действительная дата и время со смещением +05:00",
+  end: "Ожидается действительная дата и время со смещением +05:00",
+  time: "Ожидается действительная дата и время со смещением +05:00",
+  state: "Допустимые состояния — RUN, STOP, BREAK, NO_SIGNAL",
+  scope: "Допустимые значения — whole_shift и observed_cycles_only",
+  planned_seconds: "Ожидается положительная длительность в секундах",
+  ideal_cycle_s: "Ожидается положительная длительность в секундах",
+  duration_s: "Ожидается положительная длительность в секундах",
+  active_cavities: "Ожидается целое положительное число",
+  cycle_no: "Ожидается целое положительное число",
+  target_good: "Ожидается целое неотрицательное число",
+  produced: "Ожидается целое неотрицательное число",
+  rejected: "Ожидается целое неотрицательное число",
+};
+
 function readRows<Schema extends z.ZodObject>(
   file: ShiftCsvFile,
   source: string | undefined,
   schema: Schema,
+  options: ParseOptions,
+  countRow: (file: ShiftCsvFile, line: number) => void,
 ): CsvRow<z.output<Schema>>[] {
   if (typeof source !== "string") {
     throw new ShiftImportError(file, undefined, undefined, "Файл отсутствует");
@@ -77,6 +104,11 @@ function readRows<Schema extends z.ZodObject>(
       bom: true,
       skip_empty_lines: true,
       info: true,
+      max_record_size: options.maxRecordSize,
+      on_record(row, context) {
+        countRow(file, context.lines);
+        return row;
+      },
       columns(header: string[]) {
         hasHeader = true;
         if (new Set(header).size !== header.length || header.includes("")) {
@@ -84,6 +116,9 @@ function readRows<Schema extends z.ZodObject>(
         }
         for (const field of Object.keys(schema.shape)) {
           if (!header.includes(field)) throw new ShiftImportError(file, 1, field, "Нет обязательного столбца");
+        }
+        if (options.strictUpload && header.length !== Object.keys(schema.shape).length) {
+          throw new ShiftImportError(file, 1, undefined, "Обнаружены столбцы вне контракта");
         }
         return header;
       },
@@ -101,9 +136,20 @@ function readRows<Schema extends z.ZodObject>(
     const result = schema.safeParse(record);
     if (!result.success) {
       const issue = result.error.issues[0];
-      throw new ShiftImportError(file, info.lines, issue.path.map(String).join("."), `Некорректное значение (${issue.message})`);
+      const field = issue.path.map(String).join(".");
+      const detail = options.strictUpload ? uploadRequirements[field] ?? "Поле должно содержать непустое значение" : `Некорректное значение (${issue.message})`;
+      throw new ShiftImportError(file, info.lines, field, detail);
     }
-    return { file, line: info.lines, value: result.data };
+    const row = { file, line: info.lines, value: result.data };
+    if (options.strictUpload) {
+      for (const field of ["machine_id", "shift_id", "record_id"]) {
+        const id = result.data[field];
+        if (typeof id === "string" && (id !== id.trim() || id.length > 192 || /[\u0000-\u001f\u007f]/u.test(id))) {
+          invalid(row, field, "Идентификатор до 192 символов, без управляющих символов и пробелов по краям");
+        }
+      }
+    }
+    return row;
   });
 }
 
@@ -152,12 +198,19 @@ function orderedIntervals<T extends Interval>(rows: CsvRow<T>[], shift: Shift): 
   return rows;
 }
 
-export function importShifts(files: Partial<ShiftCsvFiles>): ShiftDataset[] {
-  const shifts = indexUnique(readRows("shifts.csv", files["shifts.csv"], schemas["shifts.csv"]), shiftKey, "machine_id + shift_id");
+export function parseShiftPackage(files: Partial<ShiftCsvFiles>, options: ParseOptions = {}) {
+  const counts = Object.fromEntries(SHIFT_CSV_FILES.map((file) => [file, 0])) as ShiftCsvCounts;
+  let total = 0;
+  function countRow(file: ShiftCsvFile, line: number) {
+    counts[file]++;
+    total++;
+    if (options.maxRows !== undefined && total > options.maxRows) throw new ShiftImportError(file, line, undefined, "Превышен лимит строк пакета");
+  }
+  const shifts = indexUnique(readRows("shifts.csv", files["shifts.csv"], schemas["shifts.csv"], options, countRow), shiftKey, "machine_id + shift_id");
   if (shifts.size === 0) throw new ShiftImportError("shifts.csv", undefined, undefined, "Нет ни одной смены");
 
   function readGrouped<File extends ShiftCsvFile>(file: File) {
-    return groupByShift(readRows(file, files[file], schemas[file]), shifts);
+    return groupByShift(readRows(file, files[file], schemas[file], options, countRow), shifts);
   }
 
   const breaksByShift = readGrouped("planned_breaks.csv");
@@ -177,7 +230,7 @@ export function importShifts(files: Partial<ShiftCsvFiles>): ShiftDataset[] {
     }
   }
 
-  return Array.from(shifts.values(), (shiftRow) => {
+  const datasets = Array.from(shifts.values(), (shiftRow): ShiftDataset => {
     const shift = shiftRow.value;
     validateInterval(shiftRow);
     const key = shiftKey(shift);
@@ -219,11 +272,26 @@ export function importShifts(files: Partial<ShiftCsvFiles>): ShiftDataset[] {
 
     const cycles = cyclesByShift.get(key) ?? [];
     indexUnique(cycles, (cycle) => cycle.cycle_no, "cycle_no");
+    cycles.sort((a, b) => a.value.cycle_no - b.value.cycle_no);
+    let previousCycleEnd = shift.start.epochMs;
+    let cycleOutput = 0;
     for (const row of cycles) {
       const { end } = row.value;
       // A cycle can finish exactly at the shift's closing boundary.
       if (end.epochMs <= shift.start.epochMs || end.epochMs > shift.end.epochMs) {
         invalid(row, "end", "Окончание цикла выходит за пределы смены");
+      }
+      if (options.strictUpload && end.epochMs <= previousCycleEnd) invalid(row, "end", "Время окончания должно расти по номеру цикла");
+      previousCycleEnd = end.epochMs;
+      cycleOutput += row.value.produced;
+    }
+    if (options.strictUpload) {
+      if (cycleOutput > quality[0].value.produced) invalid(quality[0], "produced", "Выпуск по циклам превышает сводку ОТК");
+      if (quality[0].value.scope === "observed_cycles_only" && cycleOutput !== quality[0].value.produced) {
+        invalid(quality[0], "produced", "Для учтённых циклов выпуск должен совпадать с суммой cycles.csv");
+      }
+      if (states.length + messages.length + notes.length + plannedBreaks.length > 2000) {
+        invalid(shiftRow, "shift_id", "На смену допускается не более 2000 интервалов, сообщений и заметок суммарно");
       }
     }
 
@@ -234,7 +302,12 @@ export function importShifts(files: Partial<ShiftCsvFiles>): ShiftDataset[] {
       messages: messages.map((row) => row.value).sort((a, b) => a.time.epochMs - b.time.epochMs),
       notes: notes.map((row) => row.value).sort((a, b) => a.start.epochMs - b.start.epochMs),
       quality: quality[0].value,
-      cycles: cycles.map((row) => row.value).sort((a, b) => a.cycle_no - b.cycle_no),
+      cycles: cycles.map((row) => row.value),
     };
   });
+  return { datasets, counts };
+}
+
+export function importShifts(files: Partial<ShiftCsvFiles>): ShiftDataset[] {
+  return parseShiftPackage(files).datasets;
 }

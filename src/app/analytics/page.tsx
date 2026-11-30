@@ -10,7 +10,7 @@ import { AnalyticsShell } from "@/features/analytics/shell";
 import { AnalyticsWorkspace } from "@/features/analytics/workspace";
 import { buildSummaries } from "@/features/downtime-decisions/projections";
 import { getInvestigationRepository } from "@/features/downtime-decisions/runtime";
-import { loadParticipantShifts } from "@/features/shift-workspace/load-participant-shifts";
+import { loadHistoricalShifts } from "@/features/data-ingestion/runtime";
 import "./analytics.css";
 
 export default function AnalyticsPage({ searchParams }: { searchParams: Promise<AnalyticsQuery> }) {
@@ -31,7 +31,7 @@ async function AnalyticsContent({ searchParams }: { searchParams: Promise<Analyt
   let data;
   try {
     data = await loadAnalyticsFor(role, filters, {
-      shifts: loadParticipantShifts,
+      shifts: loadHistoricalShifts,
       summaries: (shifts) => buildSummaries(shifts, getInvestigationRepository().summary),
     });
   } catch {

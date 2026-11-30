@@ -48,7 +48,7 @@ export function ProductionSummary({ metrics }: { metrics: ShiftMetrics }) {
   // calculateMetrics takes the target from shifts.csv and good = produced - rejected from quality.csv.
   // Final shortfall is max(0, target - good), available only with whole-shift quality counts.
   const observed = metrics.qualityScope === "observed_cycles_only";
-  const fulfillment = !observed && metrics.targetGood > 0 ? metrics.good / metrics.targetGood : null;
+  const fulfillment = metrics.planFulfillment;
 
   return (
     <section className="surface production-summary" aria-labelledby="production-heading">

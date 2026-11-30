@@ -1,4 +1,4 @@
-import { Activity, ChartNoAxesCombined, ChevronRight, LayoutDashboard, ListChecks, Radio } from "lucide-react";
+import { Activity, ChartNoAxesCombined, ChevronRight, FileUp, LayoutDashboard, ListChecks, Radio } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { UserIdentity } from "../auth/permissions";
@@ -10,6 +10,7 @@ const navigation = [
   { id: "journal", path: "/stops", label: "Журнал остановок", icon: ListChecks },
   { id: "monitoring", path: "/monitoring", label: "Мониторинг", icon: Radio },
   { id: "analytics", path: "/analytics", label: "Аналитика", icon: ChartNoAxesCombined },
+  { id: "imports", path: "/imports", label: "Импорт смен", icon: FileUp },
 ] as const;
 
 export type WorkspaceView = typeof navigation[number]["id"];
@@ -37,8 +38,8 @@ export function WorkspaceShell({ user, view, context = {}, currentQuery = contex
           <span>ShiftLens</span>
         </Link>
         <nav aria-label="Разделы рабочего пространства" className="sidebar-nav">
-          {navigation.filter(({ id }) => id !== "analytics" || can(user.role, "viewAnalytics")).map(({ id, path, label, icon: Icon }) => (
-            <Link key={id} href={withContext(path, id === view ? currentQuery : id === "monitoring" ? {} : id === "analytics" ? {
+          {navigation.filter(({ id }) => (id !== "analytics" || can(user.role, "viewAnalytics")) && (id !== "imports" || can(user.role, "viewImports"))).map(({ id, path, label, icon: Icon }) => (
+            <Link key={id} href={withContext(path, id === view ? currentQuery : id === "monitoring" || id === "imports" ? {} : id === "analytics" ? {
               machine: context.machine ?? "", detail: context.machine && context.shift ? JSON.stringify([context.machine, context.shift]) : "",
             } : context)}
               prefetch={false} title={label} aria-current={view === id ? "page" : undefined}>

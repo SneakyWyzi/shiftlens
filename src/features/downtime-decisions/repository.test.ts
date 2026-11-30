@@ -15,6 +15,7 @@ import { canonicalStop } from "./canonical";
 import type { DecisionInput } from "./contracts";
 import { createInvestigationHandlers } from "./http";
 import { buildSummaries } from "./projections";
+import { migrations } from "./migrations";
 import { openInvestigationRepository } from "./repository";
 
 const shifts = ["data/basic/S01", "data/advanced"].flatMap((directory) =>
@@ -88,8 +89,8 @@ describe("SQLite investigations", () => {
     const initial = repository.snapshot(first);
     expect(initial).toMatchObject({ decision: null, latestAnalysis: null, history: [] });
     const sql = new DatabaseSync(path);
-    expect(sql.prepare("PRAGMA user_version").get()?.user_version).toBe(2);
-    sql.close();
+    try { expect(sql.prepare("PRAGMA user_version").get()?.user_version).toBe(migrations.length); }
+    finally { sql.close(); }
 
     repository.storeAnalysis(first, "mock-test-provider", recommendation);
     const analysis = repository.snapshot(first).latestAnalysis!;
