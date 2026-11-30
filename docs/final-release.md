@@ -1,4 +1,19 @@
-# Подготовка финального выпуска
+# Финальный выпуск ShiftLens
+
+## Развёртывание и приёмка
+
+Финальный выпуск принят 30 ноября 2026 года. На [прежнем публичном HTTPS-адресе](https://suspend-hyperlink-vastly.ngrok-free.dev) работает приложение ревизии [`b7e087db6dfa097b148796d25d24e3e0b3e04a42`](https://github.com/SneakyWyzi/shiftlens/commit/b7e087db6dfa097b148796d25d24e3e0b3e04a42). Дерево `4a1792c1b04ca251c6881fcd90b84be48c2beb0d` совпало с деревом проверенного кандидата. Правка Markdown будет опубликована отдельным коммитом документации. Указанный SHA идентифицирует запущенную сборку.
+
+| Проверка | Результат |
+| --- | --- |
+| CI релиза | Ubuntu и Windows прошли по **188 тестов**. Также прошли ESLint, TypeScript, production build и проверка исходных CSV. [GitHub Actions](https://github.com/SneakyWyzi/shiftlens/actions/runs/46460426989) |
+| Переключение | От подтверждённого выхода старого туннеля до первого успешного HTTPS-ответа прошло **41,47 с**. Предыдущая попытка завершилась проверенным откатом к Phase 9. |
+| SQLite | После остановки записи сделан Online Backup рабочей v2. Снимок восстановлен в отдельный файл и мигрирован в v3. Проверены все исходные строки, девять таблиц, целостность и внешние ключи. Контрольная копия v3 и прежняя v2 сохранены. |
+| Публичный HTTPS | Оба существующих аккаунта прошли вход, проверку прав и выход с отзывом сессии. Проверены защищённые cookie, ingress и запрет чужого Origin. |
+| Онлайн-функции | S01 подтвердила 76% OEE, 1 368 годных, недовыпуск 132 и 50 мин простоя. S10 подтвердила 77,8% покрытия, 100 мин без сигнала, 38 мин простоя и недоступный полносменный OEE. Проверены страницы импорта и аналитики, выгрузки CSV и JSON, снимок эмулятора по SSE и доступность модели. |
+| Supervisor | Task Scheduler запустил один supervisor для Next.js и ngrok. Проверены владение процессами, эксклюзивная блокировка, ограниченный журнал и доступность туннеля. Прежняя Ollama работает отдельно. |
+
+Триггер `AtLogOn` требует входа в Windows под владельцем задачи. Автоматическое восстановление после полной перезагрузки пока не проверялось.
 
 ## Причина падений CI
 
@@ -8,29 +23,16 @@
 
 ## Проверенное окружение
 
-| Проверка | Результат подготовки |
+| Проверка | Результат изолированной подготовки |
 | --- | --- |
 | Windows, Node.js 24.21.0, отдельная копия кандидата | Установка из lockfile, ESLint, TypeScript и production build прошли. 188/188 тестов с LF и 188/188 с CRLF. |
 | Chrome, временная БД | S01 показал 76% OEE, 1 368 годных, 132 недовыпуска и 50 мин простоев. Подтверждение и переклассификация перенесли 30 мин. S10 показал 77,8% покрытия, 100 мин неизвестного сигнала, 38 мин простоя и недоступный OEE. Эмулятор сверил 741 событие. Проверены роли, импорт учебного пакета, защита от дубля и оба формата выгрузки после перезапуска. |
 | Локальный TLS, временное подтверждение ingress | Проверены защищённый cookie, запрет прямого доступа и чужого Origin, истечение и отзыв сессии. |
 | SQLite и Windows supervisor | Проверены миграция и восстановление синтетической БД, запуск обеих сборок и сохранение версий v2 и v3. Изолированный тест supervisor прошёл. |
-| Финальный GitHub Actions и публичный HTTPS | Ожидают утверждённого коммита и окна переключения. Действующий экземпляр использовался только для проверки наличия локального профиля и процессов. |
 
-## Фиксация кандидата и чистая сборка
+## Воспроизведение сборки
 
-После ревью зафиксируйте изменения Phase 16 в своей ветке. Команды публикации выполняет владелец.
-
-```powershell
-git status --short --branch
-git add -- src/test-utils/csv-fixture.ts src/domain/investigation.test.ts src/features/data-ingestion/ingestion.test.ts docs/release-checklist.md docs/final-release.md
-git diff --cached --check
-git commit -m "fix: make CSV fixtures portable and prepare final release"
-git push -u origin phase-16/final-release
-gh pr create --base main --head phase-16/final-release --title 'ShiftLens final release preparation' --body 'Portable CSV fixtures, release checks and a v2/v3 recovery runbook.'
-gh pr checks --watch
-```
-
-Проверьте оба задания CI для точного SHA будущего запуска. Если после слияния SHA изменился, проверьте CI результирующего коммита и соберите его заново. Перед переносом конфигурации подготовьте чистый каталог. Используйте полный SHA проверенного коммита.
+Для воспроизведения текущего релиза используйте развёрнутый SHA приложения из раздела приёмки. Для нового выпуска проверьте дерево и оба задания CI на выпускаемом коммите. Собирайте в отдельном каталоге.
 
 ```powershell
 $rev = Read-Host 'Полный SHA проверенного релиза'
@@ -62,19 +64,23 @@ try {
 
 ## Проверка реальной модели
 
-Генерация на кандидате отложена. На хосте одна RTX 3060 с 12 ГиБ VRAM. Во время подготовки свободно было около 10 ГиБ, а в [предыдущих измерениях](ai-evaluation.md) одна копия 9b занимала около 5,9 ГБ VRAM. При одновременной загрузке двух копий свободной памяти может не хватить. CPU-режим той же модели ранее дважды достиг лимита 60 секунд.
+Qwen3.5:9b прошла **5 из 5** сценариев при последовательных запросах через приложение на отдельной БД. Использовалась штатная Ollama в согласованное окно с приоритетом запросов жюри. Все ответы прошли проверку схемы и ссылок на исходные записи.
 
-В согласованное окно или на отдельно выделенном хосте запустите собранный кандидат на другом loopback-порту с отдельной БД и тестовыми пользователями. Настройте `OLLAMA_MODEL=qwen3.5:9b`, адрес выделенной Ollama и `SHIFTLENS_AI_DISABLED=0`. Сверьте доступную модель перед запросом. При проверке через штатную Ollama в окно обслуживания выполняйте по одному запросу. Открывайте следующие остановки из интерфейса мастера.
+| Остановка | Фактический результат | Записи | Время API |
+| --- | --- | --- | ---: |
+| `S01-D0` | `consistent`, `breakdown` | `S01-A0`, `S01-N0` | 49,69 с |
+| `S01-D2` | `consistent`, `material_wait` | `S01-A2`, `S01-N2` | 6,12 с |
+| `S04-D2` | `conflicting`, категория `null`, уточняющий вопрос | `S04-A2`, `S04-N2` | 8,12 с |
+| `S03-D2` | `insufficient`, категория `null`, уточняющий вопрос | `S03-A2`, `S03-N2` | 7,61 с |
+| `DEMO15-STOP-2`, [учебный импорт](../examples/shift-import/README.md) | `consistent`, `breakdown` | `DEMO15-A1`, `DEMO15-N1` | 5,90 с |
 
-| Смена и остановка | Проверяемый результат |
-| --- | --- |
-| TPA-01 / S01, `S01-D0` | `consistent`, `breakdown`, ссылки на `S01-A0` и `S01-N0`. |
-| TPA-01 / S01, `S01-D2` | `consistent`, `material_wait`, ссылки на реальные записи остановки. |
-| TPA-02 / S04, `S04-D2` | `conflicting`, категория `null`, уточняющий вопрос и описание расхождения. |
-| TPA-01 / S03, `S03-D2` | `insufficient`, категория `null`, уточняющий вопрос. |
-| DEMO-TPA-15 / DEMO-S15-01, `DEMO15-STOP-2` | Импортировать [учебный пакет](../examples/shift-import/README.md). Ожидается `breakdown` со ссылками на `DEMO15-A1` и `DEMO15-N1`. |
+В первом запросе загрузка модели заняла 43,97 с. Тестовая правка `S01-D0` перенесла 30 мин из поломок в переналадку и добавила ревизию аудита. OEE остался 76%, общий простой — 50 мин. На публичном экземпляре отдельно проверена доступность модели через API. [Предыдущие измерения моделей](ai-evaluation.md)
 
-Для каждого запроса сохраните длительность `POST /api/stop-analysis`, итоговый статус и поля сохранённого результата без заголовков, cookies и полных сетевых дампов. Проверьте ссылки на записи в карточке и статус самого анализа. Для S01 подтвердите рекомендацию и затем исправьте причину с объяснением. Руководитель в аналитике должен увидеть перенос 30 минут при 50 мин общего простоя и OEE 76%. До выполнения отметка о проверке модели на кандидате остаётся открытой.
+## Выбор исполняемого файла ngrok
+
+При запуске через Task Scheduler поиск `Get-Command ngrok.exe` возвращал два пути. Supervisor приводил массив к одной строке и получал от Windows ошибку «Не удается найти указанный файл». Ошибка воспроизвелась в отдельной задаче даже на команде `version`.
+
+Рабочая задача добавляет в `PATH` своего процесса закрытый каталог с побайтно проверенной копией установленного бинарника, исключает конфликтующие каталоги из этого `PATH` и проверяет единственный результат поиска перед запуском штатного supervisor. Сначала выбор проверен в отдельной задаче с `--help` без открытия туннеля. Затем тот же способ прошёл публичную приёмку и проверку владения обоими процессами. Профиль ingress и домен сохранены.
 
 ## Переключение в согласованное окно
 
@@ -107,7 +113,7 @@ finally { db.close(); }
     } finally { Remove-Item Env:SHIFTLENS_SCHEMA_CHECK_FILE }
 }
 New-Item -ItemType Directory -Path $safe | Out-Null
-node $dbTool backup $previous.Database (Join-Path $safe 'online-v2') 2
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON $dbTool backup $previous.Database (Join-Path $safe 'online-v2') 2
 if ($LASTEXITCODE) { throw 'Начальная резервная копия не создана.' }
 ```
 
@@ -116,17 +122,17 @@ if ($LASTEXITCODE) { throw 'Начальная резервная копия н�
 
 ```powershell
 $sealed = Join-Path $safe 'final-v2'
-node $dbTool backup $previous.Database $sealed 2
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON $dbTool backup $previous.Database $sealed 2
 if ($LASTEXITCODE) { throw 'Не удалось сохранить итоговый снимок v2.' }
 $v2 = (Get-ChildItem -LiteralPath $sealed -File -Filter 'shiftlens-*.sqlite' | Select-Object -First 1).FullName
 if (!$v2) { throw 'Не найден снимок v2.' }
-node $dbTool verify $v2
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON $dbTool verify $v2
 if ($LASTEXITCODE) { throw 'Снимок v2 не прошёл проверку.' }
 if ((Get-ReleaseSchemaVersion $v2) -ne 2) { throw 'Ожидалась база Phase 9 с версией 2.' }
 $runtime = Join-Path $release '.runtime'
 New-Item -ItemType Directory -Path $runtime -Force | Out-Null
 $candidateDb = Join-Path $runtime 'remote-jury.sqlite'
-node $dbTool restore $v2 $candidateDb
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON $dbTool restore $v2 $candidateDb
 if ($LASTEXITCODE) { throw 'Не удалось восстановить копию для релиза.' }
 foreach ($field in @('Policy','Overlay')) {
     $target = Join-Path $runtime (Split-Path -Leaf $previous[$field])
@@ -137,7 +143,7 @@ $next = Read-RemoteJurySettings $release $origin
 if ($next.PolicyHash -cne $previous.PolicyHash -or $next.OverlayHash -cne $previous.OverlayHash) { throw 'Хеши политики не совпали.' }
 ```
 
-5. Запустите supervisor ровно одним способом. Для запуска на переднем плане используйте команду ниже. Для старта после входа в Windows зарегистрируйте задачу по [инструкции](reliability.md#запуск-по-входу-в-windows) с новым `$release`, `$supervisor`, прежним `$origin` и тем же `-NgrokConfig`. Режим `AtLogOn / Interactive` требует входа того же пользователя после перезагрузки. До входа публикация сама не восстановится. Регистрация и запуск задачи в рамках подготовки не выполнялись.
+5. Запустите supervisor одним способом. Для запуска на переднем плане используйте команду ниже. Для запуска по входу в Windows используйте [настройки задачи](reliability.md#запуск-по-входу-в-windows) с теми же `$origin` и `-NgrokConfig`. Перед запуском убедитесь, что поиск ngrok однозначен в окружении задачи. На действующем хосте применяется [проверенный выбор бинарника](#выбор-исполняемого-файла-ngrok). Режим `AtLogOn / Interactive` требует входа того же пользователя после перезагрузки.
 
 ```powershell
 $supervisor = Join-Path $release 'scripts\supervise-remote-jury.ps1'
@@ -166,24 +172,24 @@ $next = Read-RemoteJurySettings $release $origin
 ngrok http 127.0.0.1:3049 "--url=$origin" --inspect=false "--config=$ngrokConfig" "--config=$($next.Overlay)" "--traffic-policy-file=$($next.Policy)"
 ```
 
-6. В журнале supervisor дождитесь `next health=healthy` и `ngrok tunnel=healthy`. Прямое подключение к `http://127.0.0.1:3049` без подтверждения ingress должно отвечать `403`. По существующему HTTPS-адресу проверьте вход, обе роли, S01 и S10, наличие прежних решений и работу SSE. Проверьте реальную генерацию на кандидате в окне. После первой авторизации создайте отдельный снимок через `node $dbTool backup $candidateDb (Join-Path $safe 'verified-v3') 2`. Проверьте его командой `verify` и убедитесь, что `Get-ReleaseSchemaVersion` вернула 3.
+6. В журнале supervisor дождитесь `next health=healthy` и `ngrok tunnel=healthy`. Прямое подключение к `http://127.0.0.1:3049` без подтверждения ingress должно отвечать `403`. По существующему HTTPS-адресу проверьте оба аккаунта, роли, S01 и S10, импорт, аналитические выгрузки, доступность ИИ и SSE. Затем создайте отдельный снимок через `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON $dbTool backup $candidateDb (Join-Path $safe 'verified-v3') 2`. Проверьте его командой `verify` и убедитесь, что `Get-ReleaseSchemaVersion` вернула 3.
 
 ## Откат с сохранением новых данных
 
-В изолированной репетиции Phase 9 отказалась открыть v3, а запуск с восстановленной v2 прошёл с прежним действующим сеансом. Поэтому при откате остановите входящий трафик и завершите записи новой сборки в том же порядке. Сохраните v3 вместе со всеми новыми решениями, аудитом и импортами.
+В изолированной репетиции Phase 9 отказалась открыть v3, а запуск с восстановленной v2 сохранил действующий сеанс. При первом переключении откат с сохранением v3 подтвердил работоспособность обеих прежних учётных записей по HTTPS. При откате остановите входящий трафик и завершите записи. Сохраните v3 вместе с новыми решениями, аудитом и импортами.
 
 ```powershell
 $post = Join-Path $safe 'rollback-v3'
-node $dbTool backup $candidateDb $post 3
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON $dbTool backup $candidateDb $post 3
 if ($LASTEXITCODE) { throw 'Сохраните рабочий файл v3 и устраните ошибку backup перед откатом.' }
 $v3 = (Get-ChildItem -LiteralPath $post -File -Filter 'shiftlens-*.sqlite' | Select-Object -First 1).FullName
 if (!$v3) { throw 'Не найден снимок v3.' }
-node $dbTool verify $v3
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON $dbTool verify $v3
 if ($LASTEXITCODE) { throw 'Снимок v3 не прошёл проверку.' }
-node $dbTool verify $previous.Database
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON $dbTool verify $previous.Database
 if ($LASTEXITCODE) { throw 'Проверьте восстановление v2 в новый файл.' }
 if ((Get-ReleaseSchemaVersion $previous.Database) -ne 2) { throw 'Для запуска Phase 9 понадобится восстановленная v2.' }
 $next = Read-RemoteJurySettings $old $origin
 ```
 
-Выполните приведённую выше команду ручного запуска Next.js с `$next` из Phase 9, затем прежнюю команду ngrok с прежним профилем и доменом. Если исходная v2 недоступна, восстановите `$v2` через `node $dbTool restore $v2 $newV2Path` в новый закрытый файл и укажите этот путь в `SHIFTLENS_DB_PATH` при ручном запуске Phase 9. Оригинальные файлы и снимки сохраняются. Записи, сделанные после переключения, доступны в отдельной v3. Перед следующим выпуском разберите их с владельцем приложения в отдельной копии.
+Выполните приведённую выше команду ручного запуска Next.js с `$next` из Phase 9, затем прежнюю команду ngrok с прежним профилем и доменом. Если исходная v2 недоступна, восстановите `$v2` через `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON $dbTool restore $v2 $newV2Path` в новый закрытый файл и укажите этот путь в `SHIFTLENS_DB_PATH` при ручном запуске Phase 9. Оригинальные файлы и снимки сохраняются. Записи, сделанные после переключения, доступны в отдельной v3. Перед следующим выпуском разберите их с владельцем приложения в отдельной копии.
