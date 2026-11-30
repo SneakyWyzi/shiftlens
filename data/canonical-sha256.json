@@ -1,0 +1,16 @@
+{
+  "data/advanced/cycles.csv": "64021a6ea92771491ae026991b9ab7d609295e6b97d873b83b9bf201297470a4",
+  "data/advanced/messages.csv": "8598e3044c4921571b395e5e61d83cfc92ec9cda009cdd6eb29dd5411250f9f4",
+  "data/advanced/notes.csv": "245e0151104af1ac73c4395fab24c427fab718628a6cc844f64bb2d3a61648b3",
+  "data/advanced/planned_breaks.csv": "4842c74f1bf83ce969f7b764124847794bd3bb8289de7e96d380ff2bb7a67b48",
+  "data/advanced/quality.csv": "f04ceb6ed5abe1c3f4608bed24967fc1995892e6c10b5bc8d87128b0085ae5e2",
+  "data/advanced/shifts.csv": "a695923c732c172973a9021781627aa3d78e7c54bf734015968d92b92074780f",
+  "data/advanced/states.csv": "d53c4d67fbb0eda6b8a4ab400ce444a538d5ff340d16aadfe6a7ff0c88839904",
+  "data/basic/S01/cycles.csv": "39c96c9eddd3f284b9274449283e3984f6570c3f87ed85a3d0cc8a2663297ea1",
+  "data/basic/S01/messages.csv": "3907f7c913a9b4abdefff8fbe51ee074eb02f697ae36a6b27c352b0c8d2d8498",
+  "data/basic/S01/notes.csv": "4970a0c813eee35719db1245ebffd0f12a19ba8b358f6f1dc562f0f87305c608",
+  "data/basic/S01/planned_breaks.csv": "17139a109527c964cfb36244e7993cc7f865b0a61a892b52ebbe313ea2d03158",
+  "data/basic/S01/quality.csv": "82a9903043f8d0f92fe1ec3210e5e81d51ac438d0b1333c036495df3df9dca3d",
+  "data/basic/S01/shifts.csv": "51a3782d08e9443c1d47c5e167bd7fe6270a31b24b2027c822482bfd0abbe82d",
+  "data/basic/S01/states.csv": "e0373bc4d805d368fd195f73e1ecbbb593996e647814b4ff0b6b127ed9d0c31f"
+}

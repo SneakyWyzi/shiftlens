@@ -2,10 +2,16 @@ import { randomUUID } from "node:crypto";
 import { closeSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
+import { migrations } from "../features/downtime-decisions/migrations.ts";
 import { databasePath } from "./database.ts";
 
 const snapshotName = /^shiftlens-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-[a-f0-9-]{36}\.sqlite$/;
 const sidecars = ["-wal", "-shm", "-journal"];
+const tablesByVersion = [
+  ["ai_analyses", "decisions", "decision_events"],
+  ["users", "sessions", "security_events"],
+  ["import_packages", "import_files", "imported_shifts"],
+];
 
 export class BackupError extends Error {}
 
@@ -21,6 +27,12 @@ export function verifySnapshot(path: string) {
     const integrity = db.prepare("PRAGMA integrity_check").all();
     if (integrity.length !== 1 || integrity[0].integrity_check !== "ok" || db.prepare("PRAGMA foreign_key_check").get()) {
       throw new BackupError("SQLite integrity or foreign-key check failed.");
+    }
+    const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
+    const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map(({ name }) => name));
+    if (!Number.isInteger(version) || version < 1 || version > migrations.length
+      || tablesByVersion.slice(0, version).flat().some((table) => !tables.has(table))) {
+      throw new BackupError("Snapshot does not contain a supported ShiftLens database schema.");
     }
   } finally {
     db.close();

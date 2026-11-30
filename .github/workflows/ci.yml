@@ -44,4 +44,4 @@ jobs:
         shell: pwsh
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-supervisor.ps1
       - name: Check competition data is unchanged
-        run: git diff --exit-code HEAD -- data/basic/S01 data/advanced
+        run: node scripts/check-canonical-data.mjs

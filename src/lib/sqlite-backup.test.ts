@@ -1,10 +1,15 @@
-import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openAuthRepository } from "../features/auth/repository";
+import { hashPassword } from "../features/auth/passwords";
+import { SHIFT_CSV_FILES } from "../domain/csv-contract";
+import { validatePackage } from "../features/data-ingestion/package";
+import { openImportRepository } from "../features/data-ingestion/repository";
+import { openInvestigationRepository } from "../features/downtime-decisions/repository";
 import { migrations } from "../features/downtime-decisions/migrations";
 import { openDatabase } from "./database";
 import { createSnapshot, restoreSnapshot, verifySnapshot } from "./sqlite-backup";
@@ -25,6 +30,83 @@ afterEach(() => {
 });
 
 describe("SQLite recovery", () => {
+  it("preserves a real version-2 login and investigation through migration and a restore of all version-3 tables", async () => {
+    const password = randomBytes(24).toString("base64url");
+    const passwordHash = await hashPassword(password);
+    const sessionToken = randomBytes(32).toString("base64url");
+    const tokenHash = createHash("sha256").update(sessionToken).digest("hex");
+    const now = Date.UTC(2026, 10, 2);
+    const stored = new DatabaseSync(live);
+    const stop = { locator: { machineId: "TPA-01", shiftId: "S01", stopId: "S01-D0" }, fingerprint: "audit-fixture" };
+    const tableContents = (db: DatabaseSync) => Object.fromEntries(db.prepare(
+      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    ).all().map(({ name }) => [String(name), db.prepare(`SELECT * FROM "${String(name).replaceAll('"', '""')}" ORDER BY rowid`).all()]));
+    let oldRows;
+    try {
+      stored.exec(`${migrations.slice(0, 2).join("\n")} PRAGMA user_version = 2;`);
+      stored.prepare("INSERT INTO users VALUES ('audit-user','audit-master','Audit fixture',?,'master',1,'2026-11-01')").run(passwordHash);
+      stored.prepare("INSERT INTO sessions VALUES (?,'audit-user',?,?)").run(tokenHash, now - 1000, now + 1000);
+      stored.exec("INSERT INTO security_events VALUES ('login','login','audit-user','audit-user','2026-11-01')");
+      stored.prepare(`INSERT INTO ai_analyses VALUES ('analysis','TPA-01','S01','S01-D0','audit-fixture','controlled',?,'2026-11-01')`).run(JSON.stringify({
+        category: "breakdown", status: "consistent", explanation: "Проверка миграции", evidenceReferences: [], discrepancies: [], clarificationQuestion: null,
+      }));
+      stored.exec(`
+        INSERT INTO decisions VALUES ('TPA-01','S01','S01-D0','audit-fixture','breakdown','analysis','Fixture',NULL,'',1,'2026-11-01','2026-11-01');
+        INSERT INTO decision_events VALUES ('event','TPA-01','S01','S01-D0','audit-fixture','confirmed',NULL,'breakdown','analysis','Fixture',NULL,'',
+          'audit-user','Audit fixture',1,'2026-11-01','master');
+      `);
+      oldRows = tableContents(stored);
+    } finally { stored.close(); }
+    expect(() => verifySnapshot(live)).not.toThrow();
+
+    const migrated = openDatabase(live);
+    try {
+      expect(migrated.prepare("PRAGMA user_version").get()).toMatchObject({ user_version: 3 });
+      expect(migrated.prepare("PRAGMA foreign_keys").get()).toMatchObject({ foreign_keys: 1 });
+      expect(migrated.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      expect(tableContents(migrated)).toMatchObject(oldRows);
+    } finally { migrated.close(); }
+    const fixture = "src/features/data-ingestion/test-fixtures/qa-001";
+    const registry = openImportRepository(live, () => now);
+    const prepared = validatePackage(SHIFT_CSV_FILES.map((filename) => ({ filename, content: readFileSync(join(fixture, filename)) })));
+    try {
+      const preview = registry.stage("audit-user", "Audit fixture", prepared, []);
+      registry.activate("audit-user", preview.previewId!, preview.contentHash, []);
+      expect(registry.historical()).toHaveLength(1);
+    } finally { registry.close(); }
+    const snapshot = await createSnapshot(live, snapshots, 2);
+    const recovered = join(directory, "recovered.sqlite");
+    await restoreSnapshot(snapshot, recovered);
+    const before = new DatabaseSync(live, { readOnly: true });
+    const after = new DatabaseSync(recovered, { readOnly: true });
+    try {
+      const expected = tableContents(before);
+      expect(Object.keys(expected)).toHaveLength(9);
+      expect(tableContents(after)).toEqual(expected);
+      expect(after.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    } finally { before.close(); after.close(); }
+
+    const auth = openAuthRepository(recovered, () => now);
+    const imported = openImportRepository(recovered);
+    const decisions = openInvestigationRepository(recovered);
+    try {
+      expect(auth.getSession(sessionToken)?.id).toBe("audit-user");
+      expect(await auth.login("audit-master", password, null)).toBeTruthy();
+      expect(decisions.snapshot(stop)).toMatchObject({ decision: { category: "breakdown", revision: 1 }, latestAnalysis: { id: "analysis" } });
+      expect(imported.historical()[0].shift.shift_id).toBe("QA-001");
+      expect(imported.shiftProvenance({ machine_id: "TST-TPA-11", shift_id: "QA-001" })?.contentHash).toBe(prepared.contentHash);
+    } finally { auth.close(); imported.close(); decisions.close(); }
+  });
+
+  it("refuses a healthy SQLite file that does not contain the declared ShiftLens schema", async () => {
+    const unrelated = new DatabaseSync(live);
+    try { unrelated.exec("CREATE TABLE unrelated (id INT); PRAGMA user_version = 3;"); }
+    finally { unrelated.close(); }
+    expect(() => verifySnapshot(live)).toThrow(/supported ShiftLens database schema/);
+    await expect(createSnapshot(live, snapshots, 2)).rejects.toThrow(/supported ShiftLens database schema/);
+    expect(readdirSync(snapshots)).toEqual([]);
+  });
+
   it("copies committed WAL rows and restores authentication and investigation history into a new database", async () => {
     const writer = openDatabase(live);
     const accounts = openAuthRepository(live);
