@@ -9,6 +9,7 @@ import type { ShiftCsvFile } from "../../domain/csv-contract";
 import { importShifts } from "../../domain/import-shifts";
 import { investigateShift } from "../../domain/investigation";
 import { openDatabase } from "../../lib/database";
+import { createSnapshot, restoreSnapshot } from "../../lib/sqlite-backup";
 import { compareShifts, downtimePareto, planTotals, productionLoss } from "../analytics/calculations";
 import { protect } from "../auth/http";
 import { openAuthRepository } from "../auth/repository";
@@ -169,6 +170,41 @@ describe("persistent registry", () => {
     } finally { secondConnection.close(); }
   });
 
+  it("discovers a committed package through an already-warm historical reader and after reopening", () => {
+    const first = stage();
+    apply(first);
+    const warm = registry.historical();
+    const writer = openImportRepository(path, () => now);
+    const extra = validatePackage(entries(Object.fromEntries(
+      Object.entries(sample).map(([filename, content]) => [filename, content.replaceAll("QA-001", "QA-099")]),
+    )));
+    try {
+      const pending = writer.stage(other, source, extra, reserved);
+      expect(registry.historical()).toEqual(warm);
+      writer.activate(other, pending.previewId!, pending.contentHash, reserved);
+      const updated = registry.historical();
+      expect(updated.map(({ shift }) => shift.shift_id).sort()).toEqual(["QA-001", "QA-099"]);
+      expect(updated.find(({ shift }) => shift.shift_id === "QA-001")).toBe(warm[0]);
+      const reopened = openImportRepository(path);
+      try { expect(reopened.historical()).toEqual(updated); }
+      finally { reopened.close(); }
+    } finally { writer.close(); }
+  });
+
+  it("restores verified active package bytes and its historical projection from a WAL backup", async () => {
+    const preview = stage(validatePackage(entries(combined)));
+    apply(preview);
+    const active = registry.historical();
+    const snapshot = await createSnapshot(path, join(directory, "backups"), 2);
+    const restoredPath = join(directory, "restored.sqlite");
+    await restoreSnapshot(snapshot, restoredPath);
+    const restored = openImportRepository(restoredPath);
+    try {
+      expect(restored.history()[0].contentHash).toBe(preview.contentHash);
+      expect(restored.historical()).toEqual(active);
+    } finally { restored.close(); }
+  });
+
   it("binds preview to its owner, verified digest and TTL and removes expired drafts", () => {
     const preview = stage();
     expect(stage().previewId).toBe(preview.previewId);
@@ -297,7 +333,7 @@ describe("import and investigation API integration", () => {
       investigation.saveDecision(stop, { ...locator, fingerprint: stop.fingerprint, category: "breakdown", analysisId: analysis.id,
         expectedRevision: 0, explanation: "", clarificationAnswer: "" }, { id: actor, displayName: "Мастер", role: "master" });
       expect(investigation.snapshot(stop).history).toHaveLength(1);
-      expect(downtimePareto([imported], buildSummaries([imported], investigation.summary))).toMatchObject({ confirmed: 120, unclassified: 0 });
+      expect(downtimePareto([imported], buildSummaries([imported], investigation.summaries))).toMatchObject({ confirmed: 120, unclassified: 0 });
       expect(productionLoss(imported.metrics)).toMatchObject({ balance: 22, targetDifference: -4 });
     } finally { investigation.close(); }
   });

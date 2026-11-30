@@ -32,7 +32,7 @@ async function AnalyticsContent({ searchParams }: { searchParams: Promise<Analyt
   try {
     data = await loadAnalyticsFor(role, filters, {
       shifts: loadHistoricalShifts,
-      summaries: (shifts) => buildSummaries(shifts, getInvestigationRepository().summary),
+      summaries: (shifts) => buildSummaries(shifts, getInvestigationRepository().summaries),
     });
   } catch {
     return <AnalyticsShell user={user}><section className="surface analytics-empty" role="alert">

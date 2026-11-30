@@ -8,7 +8,7 @@ import { importShifts, SHIFT_CSV_FILES } from "../../domain/import-shifts";
 import { investigateShift } from "../../domain/investigation";
 import { createStopAnalysisHandlers } from "../downtime-ai/http";
 import type { StopAnalysis } from "../downtime-ai/analysis-schema";
-import { filterJournal, journalEntries } from "../shift-workspace/journal-data";
+import { filterJournal, journalEntries, paginateJournal, readJournalFilters } from "../shift-workspace/journal-data";
 import type { JournalFilters } from "../shift-workspace/journal-data";
 import { aggregateDowntime } from "./aggregation";
 import { canonicalStop } from "./canonical";
@@ -85,6 +85,49 @@ function api(body: unknown, origin?: string) {
 }
 
 describe("SQLite investigations", () => {
+  it("batches current, linked and stale statuses with the same results as individual reads", () => {
+    repository.storeAnalysis(first, "test", disagreement);
+    const linked = repository.snapshot(first).latestAnalysis!;
+    saveDecision(first, input(first, { analysisId: linked.id, explanation: "Осмотр подтвердил поломку." }));
+    repository.storeAnalysis(first, "test", recommendation);
+    const changed = { ...first, fingerprint: "changed-fingerprint" };
+    expect(repository.summaries([])).toEqual({});
+    for (const requested of [[first, second], [changed, second], Array.from({ length: 514 }, () => first)]) {
+      expect(Object.values(repository.summaries(requested))).toEqual([...new Set(requested)].map((stop) => repository.summary(stop)));
+    }
+    expect(Object.values(repository.summaries([first]))[0]).toMatchObject({
+      status: "confirmed", decisionAnalysisStatus: "conflicting", analysisStatus: "consistent",
+    });
+    expect(Object.values(repository.summaries([changed]))[0].status).toBe("stale");
+    saveDecision(second, input(second, { category: "material_wait" }));
+    expect(Object.values(repository.summaries([second]))[0]).toMatchObject({ category: "material_wait", status: "confirmed" });
+  });
+
+  it("paginates sorted journal rows while retaining full filtered totals", () => {
+    const [original] = journalEntries([basic], {});
+    const entries = Array.from({ length: 63 }, (_, index) => ({ ...original, key: String(index) }));
+    const filters = readJournalFilters(new URLSearchParams({ shift: basic.shift.shift_id, search: "S01-D0" }));
+    const all = filterJournal(entries, filters);
+    const firstPage = paginateJournal(entries, filters, "invalid");
+    const secondPage = paginateJournal(entries, filters, "5");
+    expect(firstPage).toMatchObject({ page: 1, pages: 2, count: 63, unconfirmed: 63, seconds: all.seconds });
+    expect(secondPage).toMatchObject({ page: 2, pages: 2, count: 63, unconfirmed: 63, seconds: all.seconds });
+    expect([...firstPage.records, ...secondPage.records].map(({ key }) => key)).toEqual(all.records.map(({ key }) => key));
+    expect(firstPage.records[0].stop).toMatchObject({ messageCount: 1, noteCount: 1 });
+    expect(firstPage.records[0].stop).not.toHaveProperty("notes");
+    expect(paginateJournal(entries, { ...filters, search: "no-such-event" }, "2")).toMatchObject({ count: 0, records: [], page: 1 });
+  });
+
+  it("only returns the canonical evidence of the requested stop in the investigation read", async () => {
+    const handlers = testInvestigationHandlers(async () => shifts, () => repository);
+    const result = await handlers.GET(new Request(`http://127.0.0.1/api/stop-investigation?${new URLSearchParams({ ...first.locator })}`));
+    expect(result.status).toBe(200);
+    expect(result.headers.get("Cache-Control")).toBe("private, no-store");
+    const data = await result.json();
+    expect(data.evidence).toEqual({ messages: basic.stops[0].messages, notes: basic.stops[0].notes });
+    expect(data.snapshot.fingerprint).toBe(first.fingerprint);
+  });
+
   it("initializes a separate versioned database and reopens persisted analyses, decision and audit", () => {
     const initial = repository.snapshot(first);
     expect(initial).toMatchObject({ decision: null, latestAnalysis: null, history: [] });
@@ -240,7 +283,7 @@ describe("investigation API and canonical totals", () => {
   it("aggregates only current confirmed STOPs and preserves canonical metrics and exact file content", async () => {
     const bytes = productionFiles.map((file) => readFileSync(file));
     const metrics = structuredClone(basic.metrics);
-    const totals = () => aggregateDowntime(basic, buildSummaries(shifts, repository.summary));
+    const totals = () => aggregateDowntime(basic, buildSummaries(shifts, repository.summaries));
     expect(totals()).toMatchObject({ registered: 3000, confirmed: 0, unclassified: 3000 });
     repository.storeAnalysis(first, "mock-test-provider", recommendation);
     expect(totals()).toMatchObject({ unclassified: 3000 });
@@ -255,7 +298,7 @@ describe("investigation API and canonical totals", () => {
     expect(totals()).toMatchObject({
       registered: 3000, confirmed: 3000, unclassified: 0, categories: { breakdown: 0, material_wait: 1200, changeover: 1800 },
     });
-    expect(aggregateDowntime(incomplete, buildSummaries(shifts, repository.summary))).toMatchObject({ registered: 2280, unclassified: 2280 });
+    expect(aggregateDowntime(incomplete, buildSummaries(shifts, repository.summaries))).toMatchObject({ registered: 2280, unclassified: 2280 });
     expect(basic.metrics).toEqual(metrics);
     expect(productionFiles.map((file) => readFileSync(file))).toEqual(bytes);
 
@@ -272,7 +315,7 @@ function locateIncomplete() {
 describe("cross-shift downtime journal", () => {
   it("filters, searches, sorts and totals the real STOP events consistently", () => {
     saveDecision(first, input());
-    const entries = journalEntries(shifts, buildSummaries(shifts, repository.summary));
+    const entries = journalEntries(shifts, buildSummaries(shifts, repository.summaries));
     expect(new Set(entries.map(({ shift }) => shift.shift_id))).toHaveLength(10);
     expect(entries.every(({ stop }) => stop.state === "STOP")).toBe(true);
     const filtered = filterJournal(entries, { ...defaultFilters, machine: "TPA-01", shift: "S01" });

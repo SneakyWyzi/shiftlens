@@ -1,16 +1,16 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { StopEvidence } from "@/domain/investigation";
 import type { Shift } from "@/domain/types";
 import { can, ROLE_LABELS } from "../auth/permissions";
 import type { Role } from "../auth/permissions";
 import { CATEGORY_LABELS } from "../downtime-ai/contracts";
 import type { DowntimeCategory } from "../downtime-ai/contracts";
 import { explanationRequired, locateStop, meaningfulExplanation } from "../downtime-decisions/contracts";
-import type { DecisionErrorCode, DecisionInput, InvestigationResponse, StopSnapshot, StopSummary } from "../downtime-decisions/contracts";
+import type { DecisionErrorCode, DecisionInput, InvestigationEvidence, InvestigationReadResponse, InvestigationResponse, StopSnapshot, StopSummary } from "../downtime-decisions/contracts";
 import { InvestigationStatus } from "./downtime";
 import { durationLabel, sourceClock, sourceDate, sourceInterval, sourceZone } from "./presentation";
+import type { StopListItem } from "./presentation";
 import { StopAnalysisSection } from "./stop-analysis";
 
 const ENDPOINT = "/api/stop-investigation";
@@ -28,7 +28,7 @@ const decisionErrors: Record<DecisionErrorCode, string> = {
 };
 
 export function StopPanel({ stop, shift, role, evidenceFingerprint, onClose, onSummary }: {
-  stop: StopEvidence;
+  stop: StopListItem;
   shift: Shift;
   role: Role;
   evidenceFingerprint?: string;
@@ -40,6 +40,7 @@ export function StopPanel({ stop, shift, role, evidenceFingerprint, onClose, onS
   const requestScope = useRef<AbortController | null>(null);
   const savingRef = useRef(false);
   const [snapshot, setSnapshot] = useState<StopSnapshot | null>(null);
+  const [evidence, setEvidence] = useState<InvestigationEvidence | null>(null);
   const [draft, setDraft] = useState<DowntimeCategory | null>(null);
   const [explanation, setExplanation] = useState("");
   const [answer, setAnswer] = useState("");
@@ -79,7 +80,7 @@ export function StopPanel({ stop, shift, role, evidenceFingerprint, onClose, onS
           window.location.replace("/login");
           return;
         }
-        const result: InvestigationResponse = await response.json();
+        const result: InvestigationReadResponse = await response.json();
         if (scope.signal.aborted) return;
         if (result.ok) {
           if (result.snapshot.fingerprint !== evidenceFingerprint) {
@@ -87,6 +88,7 @@ export function StopPanel({ stop, shift, role, evidenceFingerprint, onClose, onS
             return;
           }
           setSnapshot(result.snapshot);
+          setEvidence(result.evidence);
           const { decision, latestAnalysis } = result.snapshot;
           setDraft(decision?.category ?? null);
           setExplanation(decision?.explanation ?? "");
@@ -171,9 +173,10 @@ export function StopPanel({ stop, shift, role, evidenceFingerprint, onClose, onS
           </div>
         </section>
 
+        {evidence && <>
         <EvidenceSection title="Сообщения контроллера" filename="messages.csv"
-          empty={stop.messages.length === 0 ? "В границах остановки сообщений контроллера нет." : undefined}>
-          {stop.messages.map((message) => (
+          empty={evidence.messages.length === 0 ? "В границах остановки сообщений контроллера нет." : undefined}>
+          {evidence.messages.map((message) => (
             <li key={message.record_id}>
               <div className="evidence-meta"><time dateTime={message.time.source}>{sourceClock(message.time, true)} {sourceZone(message.time)}</time><code>{message.record_id}</code></div>
               <p>{message.message}</p>
@@ -181,8 +184,8 @@ export function StopPanel({ stop, shift, role, evidenceFingerprint, onClose, onS
           ))}
         </EvidenceSection>
         <EvidenceSection title="Заметки мастера" filename="notes.csv"
-          empty={stop.notes.length === 0 ? "Нет заметок с пересечением интервала остановки." : undefined}>
-          {stop.notes.map((note) => (
+          empty={evidence.notes.length === 0 ? "Нет заметок с пересечением интервала остановки." : undefined}>
+          {evidence.notes.map((note) => (
             <li key={note.record_id}>
               <div className="evidence-meta">
                 <span><time dateTime={note.start.source}>{sourceClock(note.start, true)}</time>–<time dateTime={note.end.source}>{sourceClock(note.end, true)}</time> {sourceZone(note.start)}</span>
@@ -192,6 +195,7 @@ export function StopPanel({ stop, shift, role, evidenceFingerprint, onClose, onS
             </li>
           ))}
         </EvidenceSection>
+        </>}
 
         {snapshot?.summary.status === "stale" && <p className="analysis-error">Источники изменились. Прежнее решение доступно в истории. Для текущих записей требуется новое подтверждение.</p>}
         <StopAnalysisSection locator={locator} stored={latest} permitted={can(role, "analyze")} disabled={!snapshot || saving || Boolean(blocked)}

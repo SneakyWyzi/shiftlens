@@ -3,10 +3,9 @@ import "server-only";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { importShifts, SHIFT_CSV_FILES } from "@/domain/import-shifts";
-import { investigateShift } from "@/domain/investigation";
-import type { ShiftInvestigation } from "./presentation";
+import { createParticipantLoader } from "./participant-loader";
 
-export async function loadParticipantBundle(bundle: "basic" | "advanced") {
+async function readParticipantBundle(bundle: "basic" | "advanced") {
   const entries = await Promise.all(SHIFT_CSV_FILES.map(async (file) => [
     file,
     bundle === "basic"
@@ -16,11 +15,4 @@ export async function loadParticipantBundle(bundle: "basic" | "advanced") {
   return importShifts(Object.fromEntries(entries));
 }
 
-export async function loadParticipantShifts(): Promise<ShiftInvestigation[]> {
-  const datasets = await Promise.all([loadParticipantBundle("basic"), loadParticipantBundle("advanced")]);
-
-  return datasets.flat().map((dataset) => ({
-    shift: dataset.shift,
-    ...investigateShift(dataset),
-  }));
-}
+export const { loadBundle: loadParticipantBundle, loadShifts: loadParticipantShifts } = createParticipantLoader(readParticipantBundle);

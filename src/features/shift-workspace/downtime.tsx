@@ -1,14 +1,14 @@
 import { ChevronRight, FileText, MessageSquareText } from "lucide-react";
-import type { StopEvidence } from "@/domain/investigation";
 import { CATEGORY_LABELS } from "../downtime-ai/contracts";
 import type { DowntimeCategory } from "../downtime-ai/contracts";
 import type { aggregateDowntime } from "../downtime-decisions/aggregation";
 import { STATUS_LABELS } from "../downtime-decisions/contracts";
 import type { StopSummary } from "../downtime-decisions/contracts";
 import { countLabel, durationLabel, sourceClock, sourceInterval } from "./presentation";
+import type { StopListItem } from "./presentation";
 
 interface StopLogProps {
-  stops: readonly StopEvidence[];
+  stops: readonly StopListItem[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   summaryFor: (id: string) => StopSummary | undefined;
@@ -71,11 +71,11 @@ export function StopLog({ stops, selectedId, onSelect, summaryFor }: StopLogProp
   );
 }
 
-export function ControllerMessage({ stop }: { stop: StopEvidence }) {
-  return stop.messages.length ? (
+export function ControllerMessage({ stop }: { stop: StopListItem }) {
+  return stop.messageCount ? (
     <>
-      <span>{stop.messages[0].message}</span>
-      {stop.messages.length > 1 && <small>Ещё {countLabel(stop.messages.length - 1)}</small>}
+      <span>{stop.firstMessage}</span>
+      {stop.messageCount > 1 && <small>Ещё {countLabel(stop.messageCount - 1)}</small>}
     </>
   ) : <span className="text-subtle">Нет сообщений</span>;
 }
@@ -91,9 +91,9 @@ export function StopCategory({ summary }: { summary?: StopSummary }) {
   return null;
 }
 
-export function EvidenceAvailability({ stop }: { stop: StopEvidence }) {
-  const hasMessages = stop.messages.length > 0;
-  const hasNotes = stop.notes.length > 0;
+export function EvidenceAvailability({ stop }: { stop: StopListItem }) {
+  const hasMessages = stop.messageCount > 0;
+  const hasNotes = stop.noteCount > 0;
   const label = `${hasMessages ? "Есть сообщения контроллера" : "Нет сообщений контроллера"}, ${hasNotes ? "есть заметки мастера" : "нет заметок мастера"}`;
 
   return (

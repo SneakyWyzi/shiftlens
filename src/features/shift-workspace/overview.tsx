@@ -4,7 +4,7 @@ import {
 } from "./presentation";
 import type { ShiftInvestigation, ShiftMetrics } from "./presentation";
 
-export function ShiftOverview({ shift, metrics }: ShiftInvestigation) {
+export function ShiftOverview({ shift, metrics }: Pick<ShiftInvestigation, "shift" | "metrics">) {
   // calculateMetrics uses (RUN + STOP) / planned_seconds for coverage.
   // A NO_SIGNAL interval is unknown time and never contributes to registered downtime.
   const gap = metrics.noSignalSeconds > 0;

@@ -5,7 +5,7 @@ import { durationLabel, sourceInterval, sourceZone, STATE_LABELS } from "./prese
 import type { ShiftInvestigation } from "./presentation";
 
 interface TimelineProps {
-  investigation: ShiftInvestigation;
+  investigation: Pick<ShiftInvestigation, "shift" | "metrics" | "timeline">;
   selectedId: string | null;
   onSelect: (id: string) => void;
 }

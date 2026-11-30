@@ -120,7 +120,7 @@ describe("analytics selection and aggregates", () => {
   it("keeps replay events and their projection out of the historical aggregates", async () => {
     const repo = openInvestigationRepository(":memory:");
     try {
-      const sources = { shifts: async () => shifts, summaries: () => buildSummaries(shifts, repo.summary) };
+      const sources = { shifts: async () => shifts, summaries: () => buildSummaries(shifts, repo.summaries) };
       const before = await loadAnalyticsFor("manager", emptyFilters, sources);
       const replay = randomUUID();
       const receiver = createLiveProjection(replay);
@@ -138,7 +138,7 @@ describe("confirmed downtime and investigation status", () => {
     try {
       repo.storeAnalysis(first, "test", analysis("conflicting"));
       repo.storeAnalysis(second, "test", analysis("insufficient"));
-      const index = () => buildSummaries([s01], repo.summary);
+      const index = () => buildSummaries([s01], repo.summaries);
       const decision = (stop: typeof first, category: "breakdown" | "material_wait" | "changeover", expectedRevision: number) => repo.saveDecision(stop, {
         ...stop.locator, fingerprint: stop.fingerprint, expectedRevision, category, analysisId: repo.snapshot(stop).latestAnalysis!.id,
         explanation: `${expectedRevision ? "Категория уточнена" : "Решение подтверждено"} по итогам проверки.`, clarificationAnswer: "Обстоятельства уточнены у мастера.",

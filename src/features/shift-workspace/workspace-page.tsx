@@ -6,9 +6,14 @@ import { requireUser } from "../auth/runtime";
 import { loadHistoricalShifts } from "@/features/data-ingestion/runtime";
 import { buildSummaries } from "../downtime-decisions/projections";
 import { getInvestigationRepository } from "../downtime-decisions/runtime";
-import { ShiftWorkspace } from "./shift-workspace";
+import { journalEntries, paginateJournal, readJournalFilters } from "./journal-data";
+import { stopListItem } from "./presentation";
+import { JournalWorkspace, ShiftWorkspace } from "./shift-workspace";
 
-export function WorkspacePage({ view }: { view: "overview" | "journal" }) {
+export type WorkspaceSearchParams = Promise<Record<string, string | string[] | undefined>>;
+type WorkspaceRequest = { view: "overview" | "journal"; searchParams: WorkspaceSearchParams };
+
+export function WorkspacePage(request: WorkspaceRequest) {
   return (
     <Suspense fallback={
       <div className="workspace-state" role="status">
@@ -16,19 +21,17 @@ export function WorkspacePage({ view }: { view: "overview" | "journal" }) {
         Загрузка данных смен
       </div>
     }>
-      <ParticipantWorkspace view={view} />
+      <ParticipantWorkspace {...request} />
     </Suspense>
   );
 }
 
-async function ParticipantWorkspace({ view }: { view: "overview" | "journal" }) {
+async function ParticipantWorkspace({ view, searchParams }: WorkspaceRequest) {
   await connection();
-  const { displayName, role } = await requireUser();
-  let shifts;
-  let summaries;
+  const user = await requireUser();
+  let data: Awaited<ReturnType<typeof loadWorkspace>>;
   try {
-    shifts = await loadHistoricalShifts();
-    summaries = buildSummaries(shifts, getInvestigationRepository().summary);
+    data = await loadWorkspace({ view, searchParams });
   } catch (error) {
     const detail = error instanceof ShiftImportError
       ? error.message
@@ -46,5 +49,29 @@ async function ParticipantWorkspace({ view }: { view: "overview" | "journal" }) 
       </main>
     );
   }
-  return <ShiftWorkspace shifts={shifts} summaries={summaries} view={view} user={{ displayName, role }} />;
+  const account = { displayName: user.displayName, role: user.role };
+  return data.view === "journal" ? <JournalWorkspace {...data.props} user={account} /> : <ShiftWorkspace {...data.props} user={account} />;
+}
+
+async function loadWorkspace({ view, searchParams }: WorkspaceRequest) {
+  const params = new URLSearchParams(Object.entries(await searchParams).flatMap(([key, value]) =>
+    typeof value === "string" ? [[key, value]] : []));
+  const filters = readJournalFilters(params);
+  const shifts = await loadHistoricalShifts();
+  const catalog = shifts.map(({ shift: { machine_id, shift_id } }) => ({ machine_id, shift_id }));
+  const { machine, shift: selectedShift } = filters;
+  const context = { machine, shift: selectedShift };
+  const matching = shifts.filter(({ shift }) => (!machine || shift.machine_id === machine) && (!selectedShift || shift.shift_id === selectedShift));
+  const common = { catalog, context, currentQuery: Object.fromEntries(params) };
+  const { summaries: readSummaries } = getInvestigationRepository();
+  if (view === "journal") {
+    const summaries = buildSummaries(matching, readSummaries);
+    const journal = paginateJournal(journalEntries(matching, summaries), filters, params.get("page"));
+    return { view, props: { ...common, filters, journal } };
+  }
+  const current = (machine || selectedShift ? matching[0] : undefined)
+    ?? shifts.find(({ shift }) => shift.machine_id === "TPA-01" && shift.shift_id === "S01") ?? shifts[0];
+  const summaries = buildSummaries(current ? [current] : [], readSummaries);
+  const overview = current && { ...current, stops: current.stops.map(stopListItem) };
+  return { view, props: { ...common, current: overview, summaries } };
 }
