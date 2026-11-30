@@ -237,6 +237,8 @@ npm.cmd run test:ai:live
 
 Обычный набор использует временные БД и подставной провайдер. Живой набор обращается к модели через Ollama. [Сценарии живой проверки](scripts/ollama-evaluation.live.ts)
 
+[GitHub Actions](.github/workflows/ci.yml) проверяет установку, lint, типы, тесты и сборку на Ubuntu и Windows с Node.js 24. CI использует временную SQLite и работает без Ollama. В Windows дополнительная проверка перезапускает изолированный Next.js и проверяет защиту от запуска дубликатов. [Инструкции, результаты и откат](docs/reliability.md)
+
 ## Техническая документация
 
 - [Архитектура](docs/architecture.md) — модули, API, потоки запросов и эмулятор.
@@ -246,6 +248,7 @@ npm.cmd run test:ai:live
 - [Оценка моделей](docs/ai-evaluation.md) — тесты Qwen и замеры на GPU и CPU.
 - [Маршрут жюри](docs/jury-guide.md) — подробные сценарии, включая неоднозначные остановки.
 - [Удалённый показ](docs/remote-jury.md) — отдельная БД, запуск ngrok и обслуживание хоста.
+- [Надёжность](docs/reliability.md) — CI, Windows supervisor, резервные копии SQLite и восстановление.
 - [Правила проекта](AGENTS.md) · [Памятка по исходным данным](data/README.txt).
 
 ## Ограничения и перспективы пилота
